@@ -324,6 +324,7 @@ def run_verification(
     python_port: int = 8001,
     slo_p95_target_ms: float = 4000.0,
     attempt_gcp_export: bool = True,
+    single_alarm: bool = False,
 ) -> dict[str, Any]:
     spans_jsonl.parent.mkdir(parents=True, exist_ok=True)
     if spans_jsonl.exists():
@@ -332,10 +333,18 @@ def run_verification(
         metrics_jsonl.unlink()
 
     collector_port = 4318
+    if not _is_port_free(collector_port):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind(("127.0.0.1", 0))
+            collector_port = int(s.getsockname()[1])
     dotnet_port = requested_dotnet_port
     port_fallback_note: str | None = None
     if not _is_port_free(dotnet_port):
         fallback_port = 5180
+        if not _is_port_free(fallback_port):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("127.0.0.1", 0))
+                fallback_port = int(s.getsockname()[1])
         port_fallback_note = (
             f"Requested port {requested_dotnet_port} is already bound by an existing local process "
             f"(e.g., scada-mcp-server container); started .NET 10 SCADA Gateway on port {fallback_port} "
@@ -383,6 +392,7 @@ def run_verification(
         **base_env,
         "ASPNETCORE_URLS": f"http://127.0.0.1:{dotnet_port}",
         "PYTHON_AGENT_URL": f"http://127.0.0.1:{python_port}",
+        "PYTHON_AGENT_TIMEOUT_MS": "15000" if mode == "live" else "4000",
         "GCP_PROJECT_ID": gcp_project_id,
         "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{collector_port}",
         "OTEL_ENABLE_OTLP_EXPORT": "true",
@@ -441,6 +451,8 @@ def run_verification(
         )
 
         scenarios = build_alarm_scenarios(mode)
+        if single_alarm:
+            scenarios = scenarios[:1]
         alarm_results: list[dict[str, Any]] = []
         gateway_durations_ms: list[float] = []
 
@@ -623,7 +635,11 @@ def run_verification(
             "alarm_results": alarm_results,
             "traces_verified": traces_verified,
             "otlp_spans_captured_total": len(all_spans),
-            "otlp_spans_file": str(spans_jsonl.relative_to(REPO_ROOT)),
+            "otlp_spans_file": (
+                str(spans_jsonl.resolve().relative_to(REPO_ROOT))
+                if spans_jsonl.resolve().is_relative_to(REPO_ROOT)
+                else str(spans_jsonl)
+            ),
             "otlp_metrics_captured": sorted({m["name"] for m in all_metrics}),
             "dotnet_gcp_structured_logs_count": len(dotnet_gcp_logs),
             "sample_dotnet_gcp_log": dotnet_gcp_logs[0] if dotnet_gcp_logs else None,
@@ -651,6 +667,7 @@ def main() -> int:
     parser.add_argument("--python-port", type=int, default=8001)
     parser.add_argument("--slo-p95-ms", type=float, default=4000.0)
     parser.add_argument("--skip-gcp-export", action="store_true")
+    parser.add_argument("--single-alarm", action="store_true")
     args = parser.parse_args()
 
     result = run_verification(
@@ -662,6 +679,7 @@ def main() -> int:
         python_port=args.python_port,
         slo_p95_target_ms=args.slo_p95_ms,
         attempt_gcp_export=not args.skip_gcp_export,
+        single_alarm=args.single_alarm,
     )
     print(json.dumps(result, indent=2))
     return 0

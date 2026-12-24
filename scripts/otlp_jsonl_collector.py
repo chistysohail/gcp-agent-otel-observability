@@ -90,6 +90,20 @@ def parse_otlp_traces_payload(body: bytes, content_type: str = "") -> list[dict[
                 end_ns = int(span.get("endTimeUnixNano", 0) or 0)
                 duration_ms = round((end_ns - start_ns) / 1_000_000.0, 3) if end_ns >= start_ns else 0.0
 
+                raw_status = span.get("status") or {}
+                status_obj = {
+                    "code": raw_status.get("code", "STATUS_CODE_UNSET"),
+                    "message": raw_status.get("message", ""),
+                }
+                events_list = [
+                    {
+                        "name": ev.get("name", ""),
+                        "time_unix_nano": int(ev.get("timeUnixNano", 0) or 0),
+                        "attributes": _attrs_to_dict(ev.get("attributes")),
+                    }
+                    for ev in (span.get("events") or [])
+                ]
+
                 spans.append(
                     {
                         "signal": "trace",
@@ -102,6 +116,8 @@ def parse_otlp_traces_payload(body: bytes, content_type: str = "") -> list[dict[
                         "start_time_unix_nano": start_ns,
                         "end_time_unix_nano": end_ns,
                         "duration_ms": duration_ms,
+                        "status": status_obj,
+                        "events": events_list,
                         "attributes": _attrs_to_dict(span.get("attributes")),
                         "resource_attributes": res_attrs,
                     }

@@ -6,6 +6,7 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using ScadaGateway.Models;
+using ScadaGateway.Resilience;
 using ScadaGateway.Telemetry;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -26,6 +27,28 @@ var sloTargetMs = double.TryParse(
     ? parsedSlo
     : 4000.0;
 
+var upstreamTimeoutMs = int.TryParse(
+    Environment.GetEnvironmentVariable("PYTHON_AGENT_TIMEOUT_MS")
+        ?? Environment.GetEnvironmentVariable("GATEWAY_UPSTREAM_TIMEOUT_MS")
+        ?? builder.Configuration["Gateway:UpstreamTimeoutMs"],
+    out var parsedTimeout) && parsedTimeout > 0
+    ? parsedTimeout
+    : 4000;
+
+var cbFailureThreshold = int.TryParse(
+    Environment.GetEnvironmentVariable("GATEWAY_CB_FAILURE_THRESHOLD")
+        ?? builder.Configuration["Gateway:CircuitBreakerFailureThreshold"],
+    out var parsedCbThreshold) && parsedCbThreshold > 0
+    ? parsedCbThreshold
+    : 3;
+
+var cbOpenSeconds = int.TryParse(
+    Environment.GetEnvironmentVariable("GATEWAY_CB_OPEN_SECONDS")
+        ?? builder.Configuration["Gateway:CircuitBreakerOpenSeconds"],
+    out var parsedCbOpen) && parsedCbOpen > 0
+    ? parsedCbOpen
+    : 30;
+
 var otlpBaseEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")
     ?? "http://127.0.0.1:4318";
 
@@ -40,6 +63,9 @@ var enableConsoleExport = string.Equals(
     StringComparison.OrdinalIgnoreCase);
 
 builder.Services.AddSingleton<IGcpStructuredLogger>(_ => new GcpStructuredJsonLogger(gcpProjectId));
+builder.Services.AddSingleton(_ => new AgentCircuitBreaker(
+    failureThreshold: cbFailureThreshold,
+    openDuration: TimeSpan.FromSeconds(cbOpenSeconds)));
 
 builder.Services.AddHttpClient("PythonAgentClient", client =>
 {
@@ -47,7 +73,7 @@ builder.Services.AddHttpClient("PythonAgentClient", client =>
         ? pythonAgentUrl[..^"/agent/triage".Length]
         : pythonAgentUrl.TrimEnd('/');
     client.BaseAddress = new Uri(normalized);
-    client.Timeout = TimeSpan.FromSeconds(30);
+    client.Timeout = TimeSpan.FromMilliseconds(upstreamTimeoutMs);
 });
 
 builder.Services.AddOpenTelemetry()
@@ -112,18 +138,21 @@ builder.Services.AddOpenTelemetry()
 
 var app = builder.Build();
 
-app.MapGet("/health", () => Results.Ok(new
+app.MapGet("/health", (AgentCircuitBreaker circuitBreaker) => Results.Ok(new
 {
     status = "healthy",
     service = GatewayTelemetry.ServiceName,
     runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
     ot_write_policy = GatewayTelemetry.OtWritePolicy,
-    gcp_project_id = gcpProjectId
+    gcp_project_id = gcpProjectId,
+    upstream_timeout_ms = upstreamTimeoutMs,
+    circuit_breaker_state = circuitBreaker.CurrentStateName
 }));
 
 app.MapPost("/api/v1/alarms/triage", async (
     AlarmTriageRequest request,
     IHttpClientFactory httpClientFactory,
+    AgentCircuitBreaker circuitBreaker,
     IGcpStructuredLogger gcpLogger,
     CancellationToken cancellationToken) =>
 {
@@ -154,6 +183,7 @@ app.MapPost("/api/v1/alarms/triage", async (
     activity?.SetTag("scada.alarm_severity", normalizedSeverity);
     activity?.SetTag("ot.write_policy", GatewayTelemetry.OtWritePolicy);
     activity?.SetTag("scada.telemetry.reading_count", request.TelemetryReadings.Count);
+    activity?.SetTag("gateway.upstream_timeout_ms", upstreamTimeoutMs);
     if (request.MaxCostUsd.HasValue)
     {
         activity?.SetTag("finops.budget_cap_usd", request.MaxCostUsd.Value);
@@ -182,44 +212,146 @@ app.MapPost("/api/v1/alarms/triage", async (
             ["ot.write_policy"] = GatewayTelemetry.OtWritePolicy
         });
 
+    IResult ReturnDeterministicFallback(string fallbackReason, string breakerState)
+    {
+        if (sw.IsRunning) sw.Stop();
+        var fallbackDurationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 2);
+        var fallbackWithinSlo = fallbackDurationMs <= sloTargetMs;
+
+        var checklist = DeterministicFallbackEngine.BuildChecklist(
+            request,
+            normalizedSeverity,
+            fallbackReason);
+
+        GatewayTelemetry.GatewayDurationMs.Record(fallbackDurationMs, metricTags);
+        if (!fallbackWithinSlo)
+        {
+            GatewayTelemetry.GatewaySloViolations.Add(1, metricTags);
+        }
+
+        var fallbackTags = new TagList
+        {
+            { "scada.plant_id", request.PlantId },
+            { "scada.asset_id", request.AssetId.Trim().ToUpperInvariant() },
+            { "scada.alarm_severity", normalizedSeverity },
+            { "ot.write_policy", GatewayTelemetry.OtWritePolicy },
+            { "triage.mode", "deterministic_fallback" }
+        };
+        GatewayTelemetry.FallbackActivations.Add(1, fallbackTags);
+
+        activity?.SetTag("triage.mode", "deterministic_fallback");
+        activity?.SetTag("ai.status", "degraded_unavailable");
+        activity?.SetTag("circuit_breaker.state", breakerState);
+        activity?.SetTag("scada.loto.sop_id", checklist.LotoSopId);
+        activity?.SetTag("scada.gateway.duration_ms", fallbackDurationMs);
+        activity?.SetTag("slo.target_ms", sloTargetMs);
+        activity?.SetTag("slo.within_target", fallbackWithinSlo);
+
+        activity?.AddEvent(new ActivityEvent(
+            "ai.fallback.activated",
+            tags: new ActivityTagsCollection
+            {
+                { "triage.mode", "deterministic_fallback" },
+                { "ai.status", "degraded_unavailable" },
+                { "fallback.reason", fallbackReason },
+                { "circuit_breaker.state", breakerState },
+                { "loto.standard", DeterministicFallbackEngine.LotoStandard },
+                { "loto.sop_id", checklist.LotoSopId }
+            }));
+
+        // Gateway served a safe deterministic OSHA 1910.147 response; downstream HTTP span records the outage error.
+        activity?.SetStatus(ActivityStatusCode.Ok, "Deterministic OSHA 1910.147 fallback served");
+
+        gcpLogger.Log(
+            severity: "WARNING",
+            message: $"AI triage unavailable ({fallbackReason}); activated deterministic OSHA 1910.147 fallback for {request.AssetId} in {fallbackDurationMs}ms",
+            activity: activity ?? Activity.Current,
+            fields: new Dictionary<string, object?>
+            {
+                ["scada.asset_id"] = request.AssetId,
+                ["scada.plant_id"] = request.PlantId,
+                ["triage.mode"] = "deterministic_fallback",
+                ["ai.status"] = "degraded_unavailable",
+                ["circuit_breaker.state"] = breakerState,
+                ["loto.sop_id"] = checklist.LotoSopId,
+                ["gateway_duration_ms"] = fallbackDurationMs
+            });
+
+        var fallbackResponse = new GatewayTriageResponse
+        {
+            TraceId = traceId,
+            GatewaySpanId = spanId,
+            AssetId = request.AssetId,
+            PlantId = request.PlantId,
+            Severity = normalizedSeverity,
+            TriageMode = "deterministic_fallback",
+            AiStatus = "degraded_unavailable",
+            OtWritePolicy = GatewayTelemetry.OtWritePolicy,
+            TelemetryReadings = new Dictionary<string, double>(request.TelemetryReadings),
+            CircuitBreakerState = breakerState,
+            GatewayDurationMs = fallbackDurationMs,
+            GatewaySloTargetMs = sloTargetMs,
+            GatewayWithinSlo = fallbackWithinSlo,
+            DeterministicLotoFallback = checklist,
+            AgentTriage = null
+        };
+
+        return Results.Ok(fallbackResponse);
+    }
+
+    if (!circuitBreaker.TryAllowRequest(out var preCallBreakerState))
+    {
+        return ReturnDeterministicFallback(
+            fallbackReason: "circuit_breaker_open",
+            breakerState: preCallBreakerState);
+    }
+
     var client = httpClientFactory.CreateClient("PythonAgentClient");
 
     HttpResponseMessage agentResponse;
     try
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(upstreamTimeoutMs));
+
         agentResponse = await client.PostAsJsonAsync(
             "/agent/triage",
             request with { Severity = normalizedSeverity },
-            cancellationToken);
+            timeoutCts.Token);
     }
-    catch (Exception ex)
+    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
     {
-        sw.Stop();
-        activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
-        GatewayTelemetry.GatewayDurationMs.Record(sw.Elapsed.TotalMilliseconds, metricTags);
-        gcpLogger.Log(
-            severity: "ERROR",
-            message: $"Failed to reach Python AI agent: {ex.Message}",
-            activity: activity ?? Activity.Current,
-            fields: new Dictionary<string, object?>
-            {
-                ["scada.asset_id"] = request.AssetId,
-                ["gateway_duration_ms"] = Math.Round(sw.Elapsed.TotalMilliseconds, 2)
-            });
-
-        return Results.Json(
-            new
-            {
-                error = "Downstream Python AI agent unavailable",
-                trace_id = traceId,
-                detail = ex.Message
-            },
-            statusCode: StatusCodes.Status502BadGateway);
+        var breakerState = circuitBreaker.RecordFailure();
+        return ReturnDeterministicFallback(
+            fallbackReason: $"upstream_timeout_after_{upstreamTimeoutMs}ms",
+            breakerState: breakerState);
+    }
+    catch (HttpRequestException ex)
+    {
+        var breakerState = circuitBreaker.RecordFailure();
+        return ReturnDeterministicFallback(
+            fallbackReason: $"upstream_unreachable: {ex.Message}",
+            breakerState: breakerState);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        var breakerState = circuitBreaker.RecordFailure();
+        return ReturnDeterministicFallback(
+            fallbackReason: $"upstream_error: {ex.Message}",
+            breakerState: breakerState);
     }
 
     var rawAgentBody = await agentResponse.Content.ReadAsStringAsync(cancellationToken);
-    sw.Stop();
 
+    if ((int)agentResponse.StatusCode >= 500)
+    {
+        var breakerState = circuitBreaker.RecordFailure();
+        return ReturnDeterministicFallback(
+            fallbackReason: $"upstream_http_{(int)agentResponse.StatusCode}",
+            breakerState: breakerState);
+    }
+
+    sw.Stop();
     var durationMs = Math.Round(sw.Elapsed.TotalMilliseconds, 2);
     var withinSlo = durationMs <= sloTargetMs;
 
@@ -239,13 +371,15 @@ app.MapPost("/api/v1/alarms/triage", async (
         return Results.Json(
             new
             {
-                error = "Python AI agent returned error",
+                error = "Python AI agent rejected request",
                 status_code = (int)agentResponse.StatusCode,
                 trace_id = traceId,
                 agent_body = rawAgentBody
             },
-            statusCode: StatusCodes.Status502BadGateway);
+            statusCode: (int)agentResponse.StatusCode);
     }
+
+    var postSuccessBreakerState = circuitBreaker.RecordSuccess();
 
     using var doc = JsonDocument.Parse(rawAgentBody);
     var agentTriage = doc.RootElement.Clone();
@@ -257,7 +391,12 @@ app.MapPost("/api/v1/alarms/triage", async (
     {
         budgetBreached = true;
     }
+
+    activity?.SetTag("triage.mode", "ai_triage");
+    activity?.SetTag("ai.status", "available");
+    activity?.SetTag("circuit_breaker.state", postSuccessBreakerState);
     activity?.SetTag("finops.budget_breached", budgetBreached);
+    activity?.SetStatus(ActivityStatusCode.Ok);
 
     gcpLogger.Log(
         severity: (withinSlo && !budgetBreached) ? "INFO" : "WARNING",
@@ -267,6 +406,9 @@ app.MapPost("/api/v1/alarms/triage", async (
         {
             ["scada.asset_id"] = request.AssetId,
             ["scada.plant_id"] = request.PlantId,
+            ["triage.mode"] = "ai_triage",
+            ["ai.status"] = "available",
+            ["circuit_breaker.state"] = postSuccessBreakerState,
             ["gateway_duration_ms"] = durationMs,
             ["slo.within_target"] = withinSlo,
             ["finops.budget_breached"] = budgetBreached
@@ -279,10 +421,15 @@ app.MapPost("/api/v1/alarms/triage", async (
         AssetId = request.AssetId,
         PlantId = request.PlantId,
         Severity = normalizedSeverity,
+        TriageMode = "ai_triage",
+        AiStatus = "available",
         OtWritePolicy = GatewayTelemetry.OtWritePolicy,
+        TelemetryReadings = new Dictionary<string, double>(request.TelemetryReadings),
+        CircuitBreakerState = postSuccessBreakerState,
         GatewayDurationMs = durationMs,
         GatewaySloTargetMs = sloTargetMs,
         GatewayWithinSlo = withinSlo,
+        DeterministicLotoFallback = null,
         AgentTriage = agentTriage
     };
 

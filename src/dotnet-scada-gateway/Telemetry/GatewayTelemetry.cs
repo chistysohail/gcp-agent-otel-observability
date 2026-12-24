@@ -28,4 +28,9 @@ public static class GatewayTelemetry
         name: "scada.gateway.slo_violations",
         unit: "{violation}",
         description: "Number of SCADA gateway requests exceeding the latency SLO");
+
+    public static readonly Counter<long> FallbackActivations = Meter.CreateCounter<long>(
+        name: "scada.gateway.fallback_total",
+        unit: "{fallback}",
+        description: "Total number of SCADA alarm triage requests served via deterministic OSHA 1910.147 fallback during AI outages");
 }
