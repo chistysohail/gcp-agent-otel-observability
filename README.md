@@ -1,3 +1,6 @@
+
+
+<img width="1344" height="756" alt="gcp project 8" src="https://github.com/user-attachments/assets/77aab41a-8623-4804-9ec7-67427bc3966f" />
 # GCP Polyglot Agent Observability: .NET 10 SCADA Gateway + Python Gemini AI Agent + OpenTelemetry
 
 [![Polyglot OTel CI Gate](https://github.com/chistysohail/gcp-agent-otel-observability/actions/workflows/ci.yml/badge.svg)](https://github.com/chistysohail/gcp-agent-otel-observability/actions/workflows/ci.yml)
