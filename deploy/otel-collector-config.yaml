@@ -1,0 +1,82 @@
+# OpenTelemetry Collector Contrib configuration for Google Cloud Run sidecar / standalone gateway.
+# Routes OTLP traces & metrics from .NET 10 SCADA Gateway and Python Gemini AI Agent
+# to Google Cloud's native Telemetry API (https://telemetry.googleapis.com) using ADC via googleclientauth.
+
+extensions:
+  googleclientauth:
+    project: "${env:GCP_PROJECT_ID:-project-05778878-b8ca-4804-b1f}"
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+
+  resourcedetection/gcp:
+    detectors: [env, gcp]
+    timeout: 2s
+    override: false
+
+  resource/ot_policy:
+    attributes:
+      - key: gcp.project_id
+        value: "${env:GCP_PROJECT_ID:-project-05778878-b8ca-4804-b1f}"
+        action: upsert
+      - key: ot.write_policy
+        value: "read_only"
+        action: upsert
+
+  batch:
+    send_batch_size: 256
+    send_batch_max_size: 512
+    timeout: 2s
+
+exporters:
+  # Google Cloud Native Telemetry OTLP API (requires roles/telemetry.writer)
+  otlphttp/gcp_telemetry:
+    endpoint: "https://telemetry.googleapis.com"
+    auth:
+      authenticator: googleclientauth
+    headers:
+      x-goog-user-project: "${env:GCP_PROJECT_ID:-project-05778878-b8ca-4804-b1f}"
+    compression: gzip
+    timeout: 15s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 2s
+      max_interval: 30s
+      max_elapsed_time: 120s
+
+  # Google Cloud Monitoring for OTel metrics (requires roles/monitoring.metricWriter)
+  googlecloud:
+    project: "${env:GCP_PROJECT_ID:-project-05778878-b8ca-4804-b1f}"
+    metric:
+      prefix: "workload.googleapis.com"
+
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [googleclientauth, health_check]
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection/gcp, resource/ot_policy, batch]
+      exporters: [otlphttp/gcp_telemetry]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection/gcp, resource/ot_policy, batch]
+      exporters: [googlecloud]

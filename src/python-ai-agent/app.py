@@ -51,8 +51,12 @@ def create_app(
         meter=meter,
         session_budget_usd=cfg.session_budget_usd,
         max_call_cost_usd=cfg.max_call_cost_usd,
+        max_request_tokens=cfg.max_request_tokens,
     )
-    slo_evaluator = SpanLatencySloEvaluator(meter=meter)
+    slo_evaluator = SpanLatencySloEvaluator(
+        meter=meter,
+        p95_target_ms=cfg.slo_p95_target_ms,
+    )
     triage_agent = ScadaTriageAgent(
         settings=cfg,
         tracer=tracer,

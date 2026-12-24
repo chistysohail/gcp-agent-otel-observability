@@ -19,10 +19,12 @@ var pythonAgentUrl = Environment.GetEnvironmentVariable("PYTHON_AGENT_URL")
     ?? "http://127.0.0.1:8001";
 
 var sloTargetMs = double.TryParse(
-    Environment.GetEnvironmentVariable("GATEWAY_SLO_TARGET_MS") ?? builder.Configuration["Gateway:SloTargetMs"],
+    Environment.GetEnvironmentVariable("GATEWAY_SLO_TARGET_MS")
+        ?? Environment.GetEnvironmentVariable("SLO_P95_TARGET_MS")
+        ?? builder.Configuration["Gateway:SloTargetMs"],
     out var parsedSlo)
     ? parsedSlo
-    : 5000.0;
+    : 4000.0;
 
 var otlpBaseEndpoint = Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT")
     ?? "http://127.0.0.1:4318";
@@ -152,6 +154,10 @@ app.MapPost("/api/v1/alarms/triage", async (
     activity?.SetTag("scada.alarm_severity", normalizedSeverity);
     activity?.SetTag("ot.write_policy", GatewayTelemetry.OtWritePolicy);
     activity?.SetTag("scada.telemetry.reading_count", request.TelemetryReadings.Count);
+    if (request.MaxCostUsd.HasValue)
+    {
+        activity?.SetTag("finops.budget_cap_usd", request.MaxCostUsd.Value);
+    }
 
     var traceId = activity?.TraceId.ToString() ?? Activity.Current?.TraceId.ToString() ?? string.Empty;
     var spanId = activity?.SpanId.ToString() ?? Activity.Current?.SpanId.ToString() ?? string.Empty;
@@ -244,16 +250,26 @@ app.MapPost("/api/v1/alarms/triage", async (
     using var doc = JsonDocument.Parse(rawAgentBody);
     var agentTriage = doc.RootElement.Clone();
 
+    var budgetBreached = false;
+    if (agentTriage.TryGetProperty("finops", out var finopsElem) &&
+        finopsElem.TryGetProperty("budget_breached", out var breachedElem) &&
+        breachedElem.ValueKind == JsonValueKind.True)
+    {
+        budgetBreached = true;
+    }
+    activity?.SetTag("finops.budget_breached", budgetBreached);
+
     gcpLogger.Log(
-        severity: withinSlo ? "INFO" : "WARNING",
-        message: $"Completed SCADA alarm triage for asset {request.AssetId} in {durationMs}ms (within_slo={withinSlo})",
+        severity: (withinSlo && !budgetBreached) ? "INFO" : "WARNING",
+        message: $"Completed SCADA alarm triage for asset {request.AssetId} in {durationMs}ms (within_slo={withinSlo}, budget_breached={budgetBreached})",
         activity: activity ?? Activity.Current,
         fields: new Dictionary<string, object?>
         {
             ["scada.asset_id"] = request.AssetId,
             ["scada.plant_id"] = request.PlantId,
             ["gateway_duration_ms"] = durationMs,
-            ["slo.within_target"] = withinSlo
+            ["slo.within_target"] = withinSlo,
+            ["finops.budget_breached"] = budgetBreached
         });
 
     var combined = new GatewayTriageResponse

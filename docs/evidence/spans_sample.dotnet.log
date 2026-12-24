@@ -1,0 +1,40 @@
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://127.0.0.1:5180
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: /home/db/projects/gcp-agent-otel-observability/src/dotnet-scada-gateway
+{"timestamp":"2026-12-24T02:13:53.7405420\u002B00:00","severity":"INFO","message":"Ingested SCADA alarm for asset PUMP-01 at PLANT-WEST-01; forwarding to Python AI agent","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/dd47797ea779f13e75f39acd8200a483","logging.googleapis.com/spanId":"6150dba18dc448eb","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"PUMP-01","scada.plant_id":"PLANT-WEST-01","scada.alarm_severity":"CRITICAL","ot.write_policy":"read_only"}
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[101]
+      Received HTTP response headers after 4238.1888ms - 200
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[101]
+      End processing HTTP request after 4249.9842ms - 200
+{"timestamp":"2026-12-24T02:13:58.0078178\u002B00:00","severity":"WARNING","message":"Completed SCADA alarm triage for asset PUMP-01 in 4268.97ms (within_slo=False, budget_breached=False)","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/dd47797ea779f13e75f39acd8200a483","logging.googleapis.com/spanId":"6150dba18dc448eb","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"PUMP-01","scada.plant_id":"PLANT-WEST-01","gateway_duration_ms":4268.97,"slo.within_target":false,"finops.budget_breached":false}
+{"timestamp":"2026-12-24T02:13:58.0533464\u002B00:00","severity":"INFO","message":"Ingested SCADA alarm for asset COMPRESSOR-03 at PLANT-NORTH-02; forwarding to Python AI agent","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/a060fb028bc8ad5fbda67acd1392aad1","logging.googleapis.com/spanId":"ec7a2350c266363d","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"COMPRESSOR-03","scada.plant_id":"PLANT-NORTH-02","scada.alarm_severity":"HIGH","ot.write_policy":"read_only"}
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[101]
+      Received HTTP response headers after 1042.7824ms - 200
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[101]
+      End processing HTTP request after 1042.9846ms - 200
+{"timestamp":"2026-12-24T02:13:59.0980812\u002B00:00","severity":"INFO","message":"Completed SCADA alarm triage for asset COMPRESSOR-03 in 1044.57ms (within_slo=True, budget_breached=False)","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/a060fb028bc8ad5fbda67acd1392aad1","logging.googleapis.com/spanId":"ec7a2350c266363d","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"COMPRESSOR-03","scada.plant_id":"PLANT-NORTH-02","gateway_duration_ms":1044.57,"slo.within_target":true,"finops.budget_breached":false}
+{"timestamp":"2026-12-24T02:13:59.1220298\u002B00:00","severity":"INFO","message":"Ingested SCADA alarm for asset TURBINE-01 at PLANT-EAST-03; forwarding to Python AI agent","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/b4ea8b0984073698992cf9095e8f7e3b","logging.googleapis.com/spanId":"e1272b948f4b898e","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"TURBINE-01","scada.plant_id":"PLANT-EAST-03","scada.alarm_severity":"CRITICAL","ot.write_policy":"read_only"}
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[101]
+      Received HTTP response headers after 1101.7907ms - 200
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[101]
+      End processing HTTP request after 1101.9416ms - 200
+{"timestamp":"2026-12-24T02:14:00.2244746\u002B00:00","severity":"WARNING","message":"Completed SCADA alarm triage for asset TURBINE-01 in 1102.49ms (within_slo=True, budget_breached=True)","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/b4ea8b0984073698992cf9095e8f7e3b","logging.googleapis.com/spanId":"e1272b948f4b898e","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"TURBINE-01","scada.plant_id":"PLANT-EAST-03","gateway_duration_ms":1102.49,"slo.within_target":true,"finops.budget_breached":true}
+info: Microsoft.Hosting.Lifetime[0]
+      Application is shutting down...

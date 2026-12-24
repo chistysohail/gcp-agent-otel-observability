@@ -1,0 +1,102 @@
+# Cloud Run Service Template (DO NOT DEPLOY WITHOUT APPROVAL)
+# Service B: Python Gemini AI Triage & Token FinOps Agent + OpenTelemetry Collector Sidecar
+# Cost Guardrail: autoscaling.knative.dev/maxScale capped at "2", minScale "0"
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: python-scada-ai-agent
+  labels:
+    cloud.googleapis.com/location: us-central1
+    app.kubernetes.io/part-of: gcp-agent-otel-observability
+    ot.write_policy: read_only
+  annotations:
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/container-dependencies: '{"python-scada-ai-agent":["otel-collector"]}'
+    spec:
+      serviceAccountName: ai-agent-deployer@project-05778878-b8ca-4804-b1f.iam.gserviceaccount.com
+      containerConcurrency: 10
+      timeoutSeconds: 60
+      containers:
+        - name: python-scada-ai-agent
+          image: us-central1-docker.pkg.dev/project-05778878-b8ca-4804-b1f/scada-otel/python-scada-ai-agent:latest
+          ports:
+            - name: http1
+              containerPort: 8001
+          env:
+            - name: AGENT_MODE
+              value: "live"
+            - name: GEMINI_MODEL
+              value: "gemini-3.5-flash-lite"
+            - name: GCP_PROJECT_ID
+              value: "project-05778878-b8ca-4804-b1f"
+            - name: SLO_P95_TARGET_MS
+              value: "4000.0"
+            - name: FINOPS_SESSION_BUDGET_USD
+              value: "1.00"
+            - name: FINOPS_MAX_CALL_COST_USD
+              value: "0.05"
+            - name: FINOPS_MAX_REQUEST_TOKENS
+              value: "10000"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://127.0.0.1:4318"
+            - name: OTEL_ENABLE_OTLP_EXPORT
+              value: "true"
+            - name: GOOGLE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: google-api-key
+                  key: latest
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8001
+            periodSeconds: 30
+
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.120.0
+          args:
+            - "--config=/etc/otelcol/otel-collector-config.yaml"
+          env:
+            - name: GCP_PROJECT_ID
+              value: "project-05778878-b8ca-4804-b1f"
+          resources:
+            limits:
+              cpu: "0.5"
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /
+              port: 13133
+            initialDelaySeconds: 1
+            periodSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: otel-config
+              mountPath: /etc/otelcol
+              readOnly: true
+      volumes:
+        - name: otel-config
+          secret:
+            secretName: otel-collector-config
+            items:
+              - key: latest
+                path: otel-collector-config.yaml

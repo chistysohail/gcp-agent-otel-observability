@@ -102,15 +102,21 @@ class ScadaTriageAgent:
                     agent_name=self.settings.agent_name,
                     plant_id=request.plant_id,
                     asset_id=request.asset_id,
+                    max_cost_usd=request.max_cost_usd,
+                    max_tokens=request.max_tokens,
                 )
                 agent_span.set_attribute("finops.token_cost_usd", finops_summary.total_cost_usd)
+                agent_span.set_attribute("finops.total_tokens", finops_summary.total_tokens)
+                agent_span.set_attribute("finops.budget_cap_usd", finops_summary.budget_cap_usd)
+                agent_span.set_attribute("finops.budget_breached", finops_summary.budget_breached)
                 agent_span.set_attribute("gen_ai.response.finish_reasons", tuple(finish_reasons))
 
                 emit_gcp_structured_log(
-                    severity="INFO",
+                    severity="WARNING" if finops_summary.budget_breached else "INFO",
                     message=(
                         f"Completed AI triage for {request.asset_id} ({self.settings.agent_mode}) "
-                        f"tokens={finops_summary.total_tokens} cost_usd={finops_summary.total_cost_usd:.8f}"
+                        f"tokens={finops_summary.total_tokens} cost_usd={finops_summary.total_cost_usd:.8f} "
+                        f"budget_breached={finops_summary.budget_breached}"
                     ),
                     gcp_project_id=self.settings.gcp_project_id,
                     trace_id=trace_id,
@@ -121,6 +127,8 @@ class ScadaTriageAgent:
                         "gen_ai.agent.name": self.settings.agent_name,
                         "gen_ai.request.model": self.settings.gemini_model,
                         "finops.token_cost_usd": finops_summary.total_cost_usd,
+                        "finops.budget_breached": finops_summary.budget_breached,
+                        "finops.budget_cap_usd": finops_summary.budget_cap_usd,
                     },
                 )
 
@@ -189,6 +197,24 @@ class ScadaTriageAgent:
             span.set_attribute("gen_ai.usage.input_tokens", input_tokens)
             span.set_attribute("gen_ai.usage.output_tokens", output_tokens)
             span.set_attribute("gen_ai.response.finish_reasons", tuple(finish_reasons))
+            _, _, est_cost_usd = self.finops.calculate_preview_cost(
+                self.settings.gemini_model, input_tokens, output_tokens
+            )
+            eff_cost_cap = (
+                request.max_cost_usd
+                if request.max_cost_usd is not None
+                else self.settings.max_call_cost_usd
+            )
+            eff_token_cap = (
+                request.max_tokens
+                if request.max_tokens is not None
+                else self.settings.max_request_tokens
+            )
+            span.set_attribute("finops.token_cost_usd", est_cost_usd)
+            span.set_attribute(
+                "finops.budget_breached",
+                (est_cost_usd > eff_cost_cap) or ((input_tokens + output_tokens) > eff_token_cap),
+            )
 
         duration_ms = (time.perf_counter() - gen_t0) * 1000.0
         slo_check = self.slo_evaluator.evaluate_span(

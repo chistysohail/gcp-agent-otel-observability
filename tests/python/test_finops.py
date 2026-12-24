@@ -76,4 +76,39 @@ def test_finops_triggers_budget_alert_on_threshold_exceeded():
     )
     assert summary.total_cost_usd > 0.0001
     assert summary.budget_alert is True
+    assert summary.budget_breached is True
+    assert summary.budget_breach_reason is not None
     assert tracker.get_summary()["budget_alerts"] == 1
+    assert tracker.get_summary()["budget_breaches"] == 1
+
+
+def test_finops_per_request_cost_and_token_cap_breach_override():
+    reader = InMemoryMetricReader()
+    provider = MeterProvider(metric_readers=[reader])
+    meter = provider.get_meter("test-finops-breach", "1.0.0")
+
+    tracker = TokenFinOpsTracker(
+        meter=meter,
+        session_budget_usd=1.00,
+        max_call_cost_usd=0.05,
+        max_request_tokens=10000,
+    )
+    summary = tracker.record_usage(
+        model="gemini-3.5-flash-lite",
+        input_tokens=500,
+        output_tokens=150,
+        max_cost_usd=0.00001,
+        max_tokens=400,
+    )
+    assert summary.budget_breached is True
+    assert "exceeded cap" in (summary.budget_breach_reason or "")
+    assert "request tokens" in (summary.budget_breach_reason or "")
+
+    metrics_data = reader.get_metrics_data()
+    metric_names = {
+        m.name
+        for rm in metrics_data.resource_metrics
+        for sm in rm.scope_metrics
+        for m in sm.metrics
+    }
+    assert "finops.budget_breaches" in metric_names

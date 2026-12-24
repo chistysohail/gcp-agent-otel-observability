@@ -25,6 +25,8 @@ class AgentSettings:
     local_jsonl_path: str = ""
     session_budget_usd: float = 1.00
     max_call_cost_usd: float = 0.05
+    max_request_tokens: int = 10000
+    slo_p95_target_ms: float = 4000.0
 
     @classmethod
     def from_env(cls) -> "AgentSettings":
@@ -43,4 +45,6 @@ class AgentSettings:
             local_jsonl_path=os.getenv("OTEL_LOCAL_JSONL_PATH", "").strip(),
             session_budget_usd=float(os.getenv("FINOPS_SESSION_BUDGET_USD", "1.00")),
             max_call_cost_usd=float(os.getenv("FINOPS_MAX_CALL_COST_USD", "0.05")),
+            max_request_tokens=int(os.getenv("FINOPS_MAX_REQUEST_TOKENS", "10000")),
+            slo_p95_target_ms=float(os.getenv("SLO_P95_TARGET_MS", "4000.0")),
         )

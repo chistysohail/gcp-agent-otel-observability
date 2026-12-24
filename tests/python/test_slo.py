@@ -34,6 +34,9 @@ def test_slo_evaluator_tracks_within_and_violation_spans():
     assert tool_stats["compliance_pct"] < 100.0
     assert tool_stats["p50_ms"] == 25.0
     assert tool_stats["p95_ms"] >= 100.0
+    assert tool_stats["p95_slo_met"] is False
+    assert report["p95_slo_target_ms"] == 4000.0
+    assert report["overall_p95_slo_met"] is True
 
     metrics_data = reader.get_metrics_data()
     names = {

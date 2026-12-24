@@ -1,0 +1,46 @@
+# Multi-stage Dockerfile for Service B: Python Gemini AI Triage & Token FinOps Agent
+# Build from repository root:
+#   docker build -f deploy/Dockerfile.python -t python-scada-ai-agent:latest .
+
+FROM python:3.12-slim AS builder
+WORKDIR /build
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY requirements.txt .
+RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt
+
+FROM python:3.12-slim AS runtime
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH="/app/src/python-ai-agent" \
+    AGENT_MODE=live \
+    GEMINI_MODEL=gemini-3.5-flash-lite \
+    GCP_PROJECT_ID=project-05778878-b8ca-4804-b1f \
+    SLO_P95_TARGET_MS=4000.0 \
+    FINOPS_MAX_CALL_COST_USD=0.05 \
+    FINOPS_SESSION_BUDGET_USD=1.00 \
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
+    OTEL_ENABLE_OTLP_EXPORT=true \
+    PYTHON_AGENT_PORT=8001
+
+RUN groupadd --system appgroup && useradd --system --gid appgroup --home /app appuser
+
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=appuser:appgroup src/python-ai-agent/ /app/src/python-ai-agent/
+
+USER appuser
+
+EXPOSE 8001
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)" || exit 1
+
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8001"]

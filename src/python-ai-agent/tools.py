@@ -13,6 +13,11 @@ from slo import SpanLatencySloEvaluator
 
 # Baseline nominal telemetry thresholds for industrial assets
 _ASSET_BASELINES: dict[str, dict[str, dict[str, float]]] = {
+    "PUMP-01": {
+        "bearing_temp_c": {"nominal": 58.0, "hi_hi": 88.0},
+        "vibration_mm_s": {"nominal": 2.4, "hi_hi": 7.5},
+        "suction_pressure_bar": {"nominal": 2.6, "lo_lo": 1.3},
+    },
     "PUMP-04": {
         "bearing_temp_c": {"nominal": 62.0, "hi_hi": 90.0},
         "vibration_mm_s": {"nominal": 2.8, "hi_hi": 8.0},
@@ -23,6 +28,11 @@ _ASSET_BASELINES: dict[str, dict[str, dict[str, float]]] = {
         "discharge_pressure_bar": {"nominal": 7.5, "hi_hi": 10.5},
         "motor_current_a": {"nominal": 48.0, "hi_hi": 68.0},
     },
+    "COMPRESSOR-03": {
+        "discharge_temp_c": {"nominal": 82.0, "hi_hi": 115.0},
+        "discharge_pressure_bar": {"nominal": 7.8, "hi_hi": 10.2},
+        "motor_current_a": {"nominal": 50.0, "hi_hi": 70.0},
+    },
     "TURBINE-01": {
         "exhaust_temp_c": {"nominal": 410.0, "hi_hi": 520.0},
         "lube_oil_pressure_bar": {"nominal": 3.2, "lo_lo": 1.8},
@@ -30,6 +40,18 @@ _ASSET_BASELINES: dict[str, dict[str, dict[str, float]]] = {
 }
 
 _LOTO_SOP_CATALOG: dict[str, dict[str, Any]] = {
+    "PUMP-01": {
+        "loto_sop_id": "LOTO-PUMP-01-REV4",
+        "title": "Primary Cooling Centrifugal Pump Electrical & Hydraulic LOTO",
+        "isolation_points": [
+            "MCC-Bucket-1A (480V Breaker - Lock & Verify Zero Energy)",
+            "Suction Isolation Valve HV-101 (Closed & Chained)",
+            "Discharge Check/Block Valve HV-102 (Closed & Chained)",
+            "Vent/Drain Valve DV-103 (Open to Depressurize Casing)",
+        ],
+        "ppe_required": ["Arc-flash Class 2", "Safety glasses", "Heat-resistant gloves"],
+        "requires_human_approval": True,
+    },
     "PUMP-04": {
         "loto_sop_id": "LOTO-PUMP-04-REV3",
         "title": "Centrifugal Pump Mechanical & Electrical Isolation",
@@ -51,6 +73,17 @@ _LOTO_SOP_CATALOG: dict[str, dict[str, Any]] = {
             "Blowdown Vent Valve BV-211 (Confirm 0 bar gauge)",
         ],
         "ppe_required": ["Hearing protection", "Safety glasses", "Arc-flash gloves"],
+        "requires_human_approval": True,
+    },
+    "COMPRESSOR-03": {
+        "loto_sop_id": "LOTO-COMP-03-REV1",
+        "title": "High-Stage Process Compressor Thermal & Pressure Isolation LOTO",
+        "isolation_points": [
+            "MCC-Bucket-3C (480V Main Disconnect - Lock & Test Zero Energy)",
+            "Discharge Header Block Valve HV-310 (Closed & Locked)",
+            "Interstage Blowdown Valve BV-312 (Open, Verify 0 bar gauge)",
+        ],
+        "ppe_required": ["Hearing protection", "Arc-flash Class 2", "Safety glasses"],
         "requires_human_approval": True,
     },
 }

@@ -1,0 +1,17 @@
+INFO:     Started server process [3869]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+INFO:     127.0.0.1:53270 - "GET /health HTTP/1.1" 200 OK
+{"timestamp": "2026-12-24T02:13:57.989778+00:00", "severity": "INFO", "message": "Completed AI triage for PUMP-01 (live) tokens=853 cost_usd=0.00013270 budget_breached=False", "service": "python-scada-ai-agent", "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/dd47797ea779f13e75f39acd8200a483", "logging.googleapis.com/spanId": "44a0840be25dcfef", "logging.googleapis.com/trace_sampled": true, "scada.asset_id": "PUMP-01", "scada.plant_id": "PLANT-WEST-01", "gen_ai.agent.name": "scada-triage-agent", "gen_ai.request.model": "gemini-3.5-flash-lite", "finops.token_cost_usd": 0.0001327, "finops.budget_breached": false, "finops.budget_cap_usd": 0.05}
+INFO:     127.0.0.1:53280 - "POST /agent/triage HTTP/1.1" 200 OK
+{"timestamp": "2026-12-24T02:13:59.094597+00:00", "severity": "INFO", "message": "Completed AI triage for COMPRESSOR-03 (live) tokens=847 cost_usd=0.00013270 budget_breached=False", "service": "python-scada-ai-agent", "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/a060fb028bc8ad5fbda67acd1392aad1", "logging.googleapis.com/spanId": "c05f69cca91fa24d", "logging.googleapis.com/trace_sampled": true, "scada.asset_id": "COMPRESSOR-03", "scada.plant_id": "PLANT-NORTH-02", "gen_ai.agent.name": "scada-triage-agent", "gen_ai.request.model": "gemini-3.5-flash-lite", "finops.token_cost_usd": 0.0001327, "finops.budget_breached": false, "finops.budget_cap_usd": 0.05}
+INFO:     127.0.0.1:53280 - "POST /agent/triage HTTP/1.1" 200 OK
+{"timestamp": "2026-12-24T02:14:00.222623+00:00", "severity": "WARNING", "message": "Completed AI triage for TURBINE-01 (live) tokens=716 cost_usd=0.00011360 budget_breached=True", "service": "python-scada-ai-agent", "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/b4ea8b0984073698992cf9095e8f7e3b", "logging.googleapis.com/spanId": "e0e8dceee99fb958", "logging.googleapis.com/trace_sampled": true, "scada.asset_id": "TURBINE-01", "scada.plant_id": "PLANT-EAST-03", "gen_ai.agent.name": "scada-triage-agent", "gen_ai.request.model": "gemini-3.5-flash-lite", "finops.token_cost_usd": 0.0001136, "finops.budget_breached": true, "finops.budget_cap_usd": 1e-05}
+INFO:     127.0.0.1:53280 - "POST /agent/triage HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53282 - "GET /metrics/finops HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53286 - "GET /metrics/slo HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3869]

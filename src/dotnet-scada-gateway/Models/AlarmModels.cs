@@ -22,6 +22,12 @@ public sealed record AlarmTriageRequest
 
     [JsonPropertyName("conversation_id")]
     public string? ConversationId { get; init; }
+
+    [JsonPropertyName("max_cost_usd")]
+    public double? MaxCostUsd { get; init; }
+
+    [JsonPropertyName("max_tokens")]
+    public int? MaxTokens { get; init; }
 }
 
 public sealed record GatewayTriageResponse

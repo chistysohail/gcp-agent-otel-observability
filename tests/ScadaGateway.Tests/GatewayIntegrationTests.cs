@@ -72,7 +72,11 @@ internal sealed class StubPythonAgentServer : IAsyncDisposable
                 root_cause_hypothesis = "Cavitation / bearing overheating detected",
                 recommended_actions = new[] { "Verify suction pressure", "Follow LOTO-PUMP-04-REV3 before inspection" },
                 loto_sop_id = "LOTO-PUMP-04-REV3",
-                requires_human_approval = true
+                requires_human_approval = true,
+                finops = new
+                {
+                    budget_breached = false
+                }
             });
         });
 
@@ -232,6 +236,7 @@ public sealed class GatewayIntegrationTests
         Assert.Equal("PLANT-WEST-01", ingestSpan.GetTagItem("scada.plant_id"));
         Assert.Equal("CRITICAL", ingestSpan.GetTagItem("scada.alarm_severity"));
         Assert.Equal("read_only", ingestSpan.GetTagItem("ot.write_policy"));
+        Assert.Equal(false, ingestSpan.GetTagItem("finops.budget_breached"));
 
         // Verify Meter metrics were recorded
         Assert.True(alarmsCount >= 1);

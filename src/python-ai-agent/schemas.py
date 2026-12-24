@@ -19,6 +19,16 @@ class AlarmTriageRequest(BaseModel):
         default=None,
         description="Optional conversation/incident ID for gen_ai.conversation.id",
     )
+    max_cost_usd: float | None = Field(
+        default=None,
+        ge=0.0,
+        description="Optional per-request USD budget cap override for finops.budget_breached",
+    )
+    max_tokens: int | None = Field(
+        default=None,
+        ge=1,
+        description="Optional per-request total token budget cap override for finops.budget_breached",
+    )
 
 
 class TokenFinOpsSummary(BaseModel):
@@ -29,7 +39,11 @@ class TokenFinOpsSummary(BaseModel):
     input_cost_usd: float
     output_cost_usd: float
     total_cost_usd: float
+    budget_cap_usd: float = 0.05
+    budget_cap_tokens: int = 10000
+    budget_breached: bool = False
     budget_alert: bool = False
+    budget_breach_reason: str | None = None
 
 
 class SpanLatencyCheck(BaseModel):

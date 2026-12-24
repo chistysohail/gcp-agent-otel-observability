@@ -3,16 +3,17 @@ platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /home/db/venv/bin
 cachedir: .pytest_cache
 rootdir: /home/db/projects/gcp-agent-otel-observability
 configfile: pyproject.toml
-testpaths: tests/python
 plugins: langsmith-0.16.9, anyio-4.16.0
-collecting ... collected 7 items
+collecting ... collected 9 items
 
-tests/python/test_agent_api.py::test_agent_extracts_w3c_traceparent_and_emits_three_genai_child_spans PASSED [ 14%]
-tests/python/test_finops.py::test_calculate_token_cost_gemini_3_5_flash_lite PASSED [ 28%]
-tests/python/test_finops.py::test_calculate_token_cost_rejects_negative_tokens PASSED [ 42%]
-tests/python/test_finops.py::test_finops_records_otel_histogram_and_counter PASSED [ 57%]
-tests/python/test_finops.py::test_finops_triggers_budget_alert_on_threshold_exceeded PASSED [ 71%]
-tests/python/test_otlp_collector.py::test_collector_decodes_protobuf_traces_to_jsonl PASSED [ 85%]
+tests/python/test_agent_api.py::test_agent_extracts_w3c_traceparent_and_emits_three_genai_child_spans PASSED [ 11%]
+tests/python/test_agent_api.py::test_agent_flags_finops_budget_breached_on_low_budget_cap PASSED [ 22%]
+tests/python/test_finops.py::test_calculate_token_cost_gemini_3_5_flash_lite PASSED [ 33%]
+tests/python/test_finops.py::test_calculate_token_cost_rejects_negative_tokens PASSED [ 44%]
+tests/python/test_finops.py::test_finops_records_otel_histogram_and_counter PASSED [ 55%]
+tests/python/test_finops.py::test_finops_triggers_budget_alert_on_threshold_exceeded PASSED [ 66%]
+tests/python/test_finops.py::test_finops_per_request_cost_and_token_cap_breach_override PASSED [ 77%]
+tests/python/test_otlp_collector.py::test_collector_decodes_protobuf_traces_to_jsonl PASSED [ 88%]
 tests/python/test_slo.py::test_slo_evaluator_tracks_within_and_violation_spans PASSED [100%]
 
-============================== 7 passed in 0.52s ===============================
+============================== 9 passed in 0.58s ===============================

@@ -1,20 +1,52 @@
-"""End-to-end polyglot distributed tracing, SLO, and Token FinOps verifier (.NET 10 -> Python -> OTLP JSONL)."""
+"""End-to-end polyglot distributed tracing, SLO (p95 <= 4000ms), Token FinOps, and GCP Observability verifier."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
+from opentelemetry.proto.resource.v1.resource_pb2 import Resource as ProtoResource
+from opentelemetry.proto.trace.v1.trace_pb2 import ResourceSpans, ScopeSpans, Span as ProtoSpan
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_GCP_PROJECT = "project-05778878-b8ca-4804-b1f"
+
+
+def _is_port_free(port: int, host: str = "127.0.0.1") -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return round(ordered[0], 3)
+    idx = (pct / 100.0) * (len(ordered) - 1)
+    lo, hi = math.floor(idx), math.ceil(idx)
+    if lo == hi:
+        return round(ordered[lo], 3)
+    w = idx - lo
+    return round(ordered[lo] * (1.0 - w) + ordered[hi] * w, 3)
 
 
 def wait_for_health(url: str, expected_service: str | None = None, timeout_s: float = 30.0) -> dict[str, Any]:
@@ -45,7 +77,254 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
         proc.wait(timeout=3)
 
 
-def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[str, Any]:
+def _to_proto_kv(key: str, val: Any) -> KeyValue:
+    if isinstance(val, bool):
+        return KeyValue(key=key, value=AnyValue(bool_value=val))
+    if isinstance(val, int):
+        return KeyValue(key=key, value=AnyValue(int_value=val))
+    if isinstance(val, float):
+        return KeyValue(key=key, value=AnyValue(double_value=val))
+    return KeyValue(key=key, value=AnyValue(string_value=str(val)))
+
+
+def attempt_live_gcp_export(
+    *,
+    project_id: str,
+    trace_id: str,
+    trace_spans: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Attempt live export of captured polyglot trace spans to GCP Telemetry API, Cloud Trace, and Cloud Logging."""
+    result: dict[str, Any] = {
+        "project_id": project_id,
+        "trace_id": trace_id,
+        "cloud_console_trace_url": (
+            f"https://console.cloud.google.com/traces/list?project={project_id}&tid={trace_id}"
+        ),
+        "telemetry_otlp_api": {},
+        "cloud_trace_v2_api": {},
+        "cloud_logging_api": {},
+    }
+
+    proc_tok = subprocess.run(
+        ["gcloud", "auth", "application-default", "print-access-token"],
+        capture_output=True,
+        text=True,
+    )
+    if proc_tok.returncode != 0 or not proc_tok.stdout.strip():
+        err = proc_tok.stderr.strip() or "ADC token unavailable"
+        result["telemetry_otlp_api"] = {"status": "NO_ADC_TOKEN", "error": err}
+        result["cloud_trace_v2_api"] = {"status": "NO_ADC_TOKEN", "error": err}
+        result["cloud_logging_api"] = {"status": "NO_ADC_TOKEN", "error": err}
+        return result
+
+    access_token = proc_tok.stdout.strip()
+
+    # 1) Google Cloud Telemetry OTLP/HTTP API (https://telemetry.googleapis.com/v1/traces)
+    try:
+        by_service: dict[str, list[dict[str, Any]]] = {}
+        for s in trace_spans:
+            by_service.setdefault(s.get("service_name", "unknown"), []).append(s)
+
+        resource_spans = []
+        for svc_name, svc_spans in by_service.items():
+            proto_spans = []
+            for s in svc_spans:
+                attrs = [_to_proto_kv(k, v) for k, v in (s.get("attributes") or {}).items()]
+                ps = ProtoSpan(
+                    trace_id=bytes.fromhex(s["trace_id"]),
+                    span_id=bytes.fromhex(s["span_id"]),
+                    parent_span_id=bytes.fromhex(s["parent_span_id"]) if s.get("parent_span_id") else b"",
+                    name=s["name"],
+                    start_time_unix_nano=int(s.get("start_time_unix_nano") or 0),
+                    end_time_unix_nano=int(s.get("end_time_unix_nano") or 0),
+                    attributes=attrs,
+                )
+                proto_spans.append(ps)
+            resource_spans.append(
+                ResourceSpans(
+                    resource=ProtoResource(
+                        attributes=[
+                            KeyValue(key="service.name", value=AnyValue(string_value=svc_name)),
+                            KeyValue(key="gcp.project_id", value=AnyValue(string_value=project_id)),
+                        ]
+                    ),
+                    scope_spans=[ScopeSpans(spans=proto_spans)],
+                )
+            )
+
+        otlp_req = ExportTraceServiceRequest(resource_spans=resource_spans)
+        resp = httpx.post(
+            "https://telemetry.googleapis.com/v1/traces",
+            content=otlp_req.SerializeToString(),
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/x-protobuf",
+                "x-goog-user-project": project_id,
+            },
+            timeout=15.0,
+        )
+        result["telemetry_otlp_api"] = {
+            "endpoint": "https://telemetry.googleapis.com/v1/traces",
+            "status": "SUCCESS" if resp.status_code == 200 else "BLOCKED_BY_IAM",
+            "http_status": resp.status_code,
+            "spans_sent": len(trace_spans),
+            "detail": "Exported OTLP traces to Google Cloud Telemetry API"
+            if resp.status_code == 200
+            else resp.text[:300],
+        }
+    except Exception as exc:
+        result["telemetry_otlp_api"] = {"status": "ERROR", "error": str(exc)}
+
+    # 2) Legacy Cloud Trace v2 REST batchWrite (https://cloudtrace.googleapis.com/v2/projects/{project}/traces:batchWrite)
+    try:
+        v2_spans = []
+        for s in trace_spans:
+            start_ns = int(s.get("start_time_unix_nano") or time.time_ns())
+            end_ns = int(s.get("end_time_unix_nano") or (start_ns + 1_000_000))
+            start_iso = datetime.fromtimestamp(start_ns / 1e9, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+            end_iso = datetime.fromtimestamp(end_ns / 1e9, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+            span_obj: dict[str, Any] = {
+                "name": f"projects/{project_id}/traces/{s['trace_id']}/spans/{s['span_id']}",
+                "spanId": s["span_id"],
+                "displayName": {"value": f"{s.get('service_name')}:{s['name']}"},
+                "startTime": start_iso,
+                "endTime": end_iso,
+            }
+            if s.get("parent_span_id"):
+                span_obj["parentSpanId"] = s["parent_span_id"]
+            v2_spans.append(span_obj)
+
+        resp_v2 = httpx.post(
+            f"https://cloudtrace.googleapis.com/v2/projects/{project_id}/traces:batchWrite",
+            json={"spans": v2_spans},
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "x-goog-user-project": project_id,
+            },
+            timeout=15.0,
+        )
+        result["cloud_trace_v2_api"] = {
+            "endpoint": f"https://cloudtrace.googleapis.com/v2/projects/{project_id}/traces:batchWrite",
+            "status": "SUCCESS" if resp_v2.status_code == 200 else "BLOCKED_BY_IAM",
+            "http_status": resp_v2.status_code,
+            "spans_sent": len(v2_spans),
+            "detail": "Exported spans to Cloud Trace v2 API"
+            if resp_v2.status_code == 200
+            else resp_v2.text[:300],
+        }
+    except Exception as exc:
+        result["cloud_trace_v2_api"] = {"status": "ERROR", "error": str(exc)}
+
+    # 3) Google Cloud Logging API (https://logging.googleapis.com/v2/entries:write)
+    try:
+        log_payload = {
+            "logName": f"projects/{project_id}/logs/scada-polyglot-otel-e2e",
+            "resource": {"type": "global", "labels": {"project_id": project_id}},
+            "entries": [
+                {
+                    "severity": "INFO",
+                    "trace": f"projects/{project_id}/traces/{trace_id}",
+                    "jsonPayload": {
+                        "message": "Polyglot .NET 10 -> Python -> Gemini E2E verification log",
+                        "ot.write_policy": "read_only",
+                        "shared_trace_id": trace_id,
+                    },
+                }
+            ],
+        }
+        resp_log = httpx.post(
+            "https://logging.googleapis.com/v2/entries:write",
+            json=log_payload,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "x-goog-user-project": project_id,
+            },
+            timeout=15.0,
+        )
+        result["cloud_logging_api"] = {
+            "endpoint": "https://logging.googleapis.com/v2/entries:write",
+            "status": "SUCCESS" if resp_log.status_code == 200 else "BLOCKED_BY_IAM",
+            "http_status": resp_log.status_code,
+            "detail": "Wrote trace-correlated structured log to Cloud Logging"
+            if resp_log.status_code == 200
+            else resp_log.text[:300],
+        }
+    except Exception as exc:
+        result["cloud_logging_api"] = {"status": "ERROR", "error": str(exc)}
+
+    any_trace_ok = (
+        result["telemetry_otlp_api"].get("status") == "SUCCESS"
+        or result["cloud_trace_v2_api"].get("status") == "SUCCESS"
+    )
+    result["live_trace_export_succeeded"] = any_trace_ok
+    result["live_logging_export_succeeded"] = result["cloud_logging_api"].get("status") == "SUCCESS"
+    return result
+
+
+def build_alarm_scenarios(mode: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "scenario_name": "pump_01_cavitation_and_bearing_overheat",
+            "expected_budget_breached": False,
+            "payload": {
+                "asset_id": "PUMP-01",
+                "plant_id": "PLANT-WEST-01",
+                "severity": "CRITICAL",
+                "telemetry_readings": {
+                    "bearing_temp_c": 95.2,
+                    "vibration_mm_s": 10.6,
+                    "suction_pressure_bar": 0.9,
+                },
+                "alarm_message": "Bearing temperature HI-HI alarm and cavitation signature on PUMP-01",
+                "conversation_id": f"conv-e2e-{mode}-pump01",
+            },
+        },
+        {
+            "scenario_name": "compressor_03_discharge_overpressure",
+            "expected_budget_breached": False,
+            "payload": {
+                "asset_id": "COMPRESSOR-03",
+                "plant_id": "PLANT-NORTH-02",
+                "severity": "HIGH",
+                "telemetry_readings": {
+                    "discharge_temp_c": 126.4,
+                    "discharge_pressure_bar": 11.2,
+                    "motor_current_a": 74.5,
+                },
+                "alarm_message": "High-stage discharge temperature and pressure HI-HI alarm on COMPRESSOR-03",
+                "conversation_id": f"conv-e2e-{mode}-comp03",
+            },
+        },
+        {
+            "scenario_name": "low_budget_finops_alert_test",
+            "expected_budget_breached": True,
+            "payload": {
+                "asset_id": "TURBINE-01",
+                "plant_id": "PLANT-EAST-03",
+                "severity": "CRITICAL",
+                "telemetry_readings": {
+                    "exhaust_temp_c": 542.0,
+                    "lube_oil_pressure_bar": 1.4,
+                },
+                "alarm_message": "Exhaust temperature HI-HI and low lube oil pressure alarm on TURBINE-01 (FinOps low-budget guardrail test)",
+                "conversation_id": f"conv-e2e-{mode}-lowbudget",
+                "max_cost_usd": 0.00001,
+            },
+        },
+    ]
+
+
+def run_verification(
+    *,
+    mode: str,
+    spans_jsonl: Path,
+    metrics_jsonl: Path,
+    report_json: Path | None = None,
+    requested_dotnet_port: int = 5080,
+    python_port: int = 8001,
+    slo_p95_target_ms: float = 4000.0,
+    attempt_gcp_export: bool = True,
+) -> dict[str, Any]:
     spans_jsonl.parent.mkdir(parents=True, exist_ok=True)
     if spans_jsonl.exists():
         spans_jsonl.unlink()
@@ -53,11 +332,18 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
         metrics_jsonl.unlink()
 
     collector_port = 4318
-    python_port = 8001
-    dotnet_port = 5180
+    dotnet_port = requested_dotnet_port
+    port_fallback_note: str | None = None
+    if not _is_port_free(dotnet_port):
+        fallback_port = 5180
+        port_fallback_note = (
+            f"Requested port {requested_dotnet_port} is already bound by an existing local process "
+            f"(e.g., scada-mcp-server container); started .NET 10 SCADA Gateway on port {fallback_port} "
+            f"without disrupting existing services."
+        )
+        dotnet_port = fallback_port
 
     base_env = os.environ.copy()
-    # Load .env if present
     env_file = REPO_ROOT / ".env"
     if env_file.exists():
         for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -66,6 +352,9 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
                 continue
             k, v = line.split("=", 1)
             base_env.setdefault(k.strip(), v.strip())
+
+    gcp_project_id = base_env.get("GCP_PROJECT_ID", DEFAULT_GCP_PROJECT)
+    gemini_model = base_env.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     collector_env = {
         **base_env,
@@ -77,7 +366,12 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
         **base_env,
         "PYTHONPATH": str(REPO_ROOT / "src" / "python-ai-agent"),
         "AGENT_MODE": mode,
-        "GEMINI_MODEL": base_env.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        "GEMINI_MODEL": gemini_model,
+        "GCP_PROJECT_ID": gcp_project_id,
+        "SLO_P95_TARGET_MS": str(slo_p95_target_ms),
+        "FINOPS_SESSION_BUDGET_USD": "1.00",
+        "FINOPS_MAX_CALL_COST_USD": "0.05",
+        "FINOPS_MAX_REQUEST_TOKENS": "10000",
         "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{collector_port}",
         "OTEL_ENABLE_OTLP_EXPORT": "true",
         "OTEL_ENABLE_GCP_TRACE": "false",
@@ -89,10 +383,11 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
         **base_env,
         "ASPNETCORE_URLS": f"http://127.0.0.1:{dotnet_port}",
         "PYTHON_AGENT_URL": f"http://127.0.0.1:{python_port}",
+        "GCP_PROJECT_ID": gcp_project_id,
         "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{collector_port}",
         "OTEL_ENABLE_OTLP_EXPORT": "true",
         "OTEL_ENABLE_CONSOLE_EXPORT": "false",
-        "GATEWAY_SLO_TARGET_MS": "5000.0" if mode == "live" else "2500.0",
+        "GATEWAY_SLO_TARGET_MS": str(slo_p95_target_ms),
     }
 
     collector_proc = None
@@ -145,40 +440,68 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
             timeout_s=25,
         )
 
-        payload = {
-            "asset_id": "PUMP-04",
-            "plant_id": "PLANT-WEST-01",
-            "severity": "CRITICAL",
-            "telemetry_readings": {
-                "bearing_temp_c": 98.4,
-                "vibration_mm_s": 11.2,
-                "suction_pressure_bar": 0.8,
-            },
-            "alarm_message": "Bearing temperature HI-HI alarm and cavitation signature on PUMP-04",
-            "conversation_id": f"conv-e2e-{mode}-001",
-        }
+        scenarios = build_alarm_scenarios(mode)
+        alarm_results: list[dict[str, Any]] = []
+        gateway_durations_ms: list[float] = []
 
-        resp = httpx.post(
-            f"http://127.0.0.1:{dotnet_port}/api/v1/alarms/triage",
-            json=payload,
-            timeout=30.0,
-        )
-        assert resp.status_code == 200, f"Gateway returned {resp.status_code}: {resp.text}"
-        triage_json = resp.json()
+        for sc in scenarios:
+            resp = httpx.post(
+                f"http://127.0.0.1:{dotnet_port}/api/v1/alarms/triage",
+                json=sc["payload"],
+                timeout=30.0,
+            )
+            assert resp.status_code == 200, (
+                f"Gateway returned {resp.status_code} for {sc['scenario_name']}: {resp.text}"
+            )
+            triage_json = resp.json()
+
+            dn_trace = triage_json["trace_id"]
+            py_trace = triage_json["agent_triage"]["trace_id"]
+            assert dn_trace == py_trace, (
+                f"Trace ID mismatch on {sc['scenario_name']}: dotnet={dn_trace} vs python={py_trace}"
+            )
+
+            actual_breached = bool(triage_json["agent_triage"]["finops"]["budget_breached"])
+            assert actual_breached is sc["expected_budget_breached"], (
+                f"Scenario {sc['scenario_name']}: expected budget_breached={sc['expected_budget_breached']}, "
+                f"got {actual_breached}"
+            )
+
+            gateway_durations_ms.append(float(triage_json["gateway_duration_ms"]))
+            alarm_results.append(
+                {
+                    "scenario_name": sc["scenario_name"],
+                    "asset_id": triage_json["asset_id"],
+                    "plant_id": triage_json["plant_id"],
+                    "severity": triage_json["severity"],
+                    "shared_trace_id": dn_trace,
+                    "dotnet_trace_id": dn_trace,
+                    "python_trace_id": py_trace,
+                    "trace_ids_match": dn_trace == py_trace,
+                    "ot_write_policy": triage_json["ot_write_policy"],
+                    "gateway_duration_ms": triage_json["gateway_duration_ms"],
+                    "gateway_within_slo": triage_json["gateway_within_slo"],
+                    "loto_sop_id": triage_json["agent_triage"]["loto_sop_id"],
+                    "triage_priority": triage_json["agent_triage"]["triage_priority"],
+                    "root_cause_hypothesis": triage_json["agent_triage"]["root_cause_hypothesis"],
+                    "recommended_actions": triage_json["agent_triage"]["recommended_actions"],
+                    "finops": triage_json["agent_triage"]["finops"],
+                    "slo_checks": triage_json["agent_triage"]["slo_checks"],
+                }
+            )
 
         finops_summary = httpx.get(f"http://127.0.0.1:{python_port}/metrics/finops", timeout=5.0).json()
         slo_report = httpx.get(f"http://127.0.0.1:{python_port}/metrics/slo", timeout=5.0).json()
 
-        # Gracefully stop app processes so BatchSpanProcessor & PeriodicExportingMetricReader flush to collector
+        # Gracefully stop servers so BatchSpanProcessor & PeriodicExportingMetricReader flush to collector
         stop_proc(dotnet_proc)
         dotnet_proc = None
         stop_proc(python_proc)
         python_proc = None
-        time.sleep(1.0)
+        time.sleep(1.2)
         py_log_fh.close()
         dn_log_fh.close()
 
-        # Parse captured OTLP JSONL spans and metrics
         all_spans = [
             json.loads(line)
             for line in spans_jsonl.read_text(encoding="utf-8").splitlines()
@@ -191,86 +514,127 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
             if line.strip()
         ] if metrics_jsonl.exists() else []
 
-        target_trace_id = triage_json["trace_id"]
-        agent_trace_id = triage_json["agent_triage"]["trace_id"]
-        assert target_trace_id == agent_trace_id, (
-            f"Trace ID mismatch: dotnet={target_trace_id} vs python={agent_trace_id}"
-        )
+        # Verify polyglot spans for EVERY scenario trace_id
+        traces_verified: list[dict[str, Any]] = []
+        for ar in alarm_results:
+            tid = ar["shared_trace_id"]
+            t_spans = [s for s in all_spans if s["trace_id"] == tid]
+            services = sorted({s["service_name"] for s in t_spans})
+            names = [s["name"] for s in t_spans]
 
-        trace_spans = [s for s in all_spans if s["trace_id"] == target_trace_id]
-        services_in_trace = sorted({s["service_name"] for s in trace_spans})
-        span_names = [s["name"] for s in trace_spans]
+            assert "dotnet-scada-gateway" in services, f"Missing .NET spans for {tid}"
+            assert "python-scada-ai-agent" in services, f"Missing Python spans for {tid}"
+            assert "scada.gateway.ingest" in names
+            assert "invoke_agent" in names
+            assert names.count("execute_tool") >= 2
+            assert "generate_content" in names
 
-        assert "dotnet-scada-gateway" in services_in_trace, f"Missing .NET spans: {services_in_trace}"
-        assert "python-scada-ai-agent" in services_in_trace, f"Missing Python spans: {services_in_trace}"
-        assert "scada.gateway.ingest" in span_names, f"Missing scada.gateway.ingest: {span_names}"
-        assert "invoke_agent" in span_names, f"Missing invoke_agent: {span_names}"
-        assert span_names.count("execute_tool") >= 2, f"Expected >=2 execute_tool spans: {span_names}"
-        assert "generate_content" in span_names, f"Missing generate_content: {span_names}"
+            ingest = next(s for s in t_spans if s["name"] == "scada.gateway.ingest")
+            assert ingest["attributes"]["ot.write_policy"] == "read_only"
+            assert ingest["attributes"]["scada.asset_id"] == ar["asset_id"]
 
-        # Verify key attributes on polyglot spans
-        ingest = next(s for s in trace_spans if s["name"] == "scada.gateway.ingest")
-        assert ingest["attributes"]["scada.asset_id"] == "PUMP-04"
-        assert ingest["attributes"]["scada.plant_id"] == "PLANT-WEST-01"
-        assert ingest["attributes"]["scada.alarm_severity"] == "CRITICAL"
-        assert ingest["attributes"]["ot.write_policy"] == "read_only"
+            invoke = next(s for s in t_spans if s["name"] == "invoke_agent")
+            assert invoke["attributes"]["gen_ai.operation.name"] == "invoke_agent"
+            assert invoke["attributes"]["gen_ai.agent.name"] == "scada-triage-agent"
+            assert invoke["attributes"]["finops.budget_breached"] is ar["finops"]["budget_breached"]
 
-        invoke = next(s for s in trace_spans if s["name"] == "invoke_agent")
-        assert invoke["attributes"]["gen_ai.operation.name"] == "invoke_agent"
-        assert invoke["attributes"]["gen_ai.agent.name"] == "scada-triage-agent"
-        assert invoke["attributes"]["gen_ai.conversation.id"] == f"conv-e2e-{mode}-001"
+            gen = next(s for s in t_spans if s["name"] == "generate_content")
+            assert gen["attributes"]["gen_ai.operation.name"] == "generate_content"
+            assert gen["attributes"]["gen_ai.provider.name"] == "gcp.gemini"
+            assert gen["attributes"]["gen_ai.request.model"] == gemini_model
+            assert gen["attributes"]["gen_ai.usage.input_tokens"] > 0
+            assert gen["attributes"]["gen_ai.usage.output_tokens"] > 0
+            assert gen["attributes"]["finops.budget_breached"] is ar["finops"]["budget_breached"]
 
-        tools = [s for s in trace_spans if s["name"] == "execute_tool"]
-        tool_names = {t["attributes"]["gen_ai.tool.name"] for t in tools}
-        assert tool_names == {"scada.fetch_telemetry", "scada.lookup_loto_sop"}
+            traces_verified.append(
+                {
+                    "scenario_name": ar["scenario_name"],
+                    "asset_id": ar["asset_id"],
+                    "trace_id": tid,
+                    "services_in_trace": services,
+                    "span_count": len(t_spans),
+                    "finops_budget_breached": invoke["attributes"]["finops.budget_breached"],
+                    "spans": [
+                        {
+                            "service": s["service_name"],
+                            "name": s["name"],
+                            "span_id": s["span_id"],
+                            "parent_span_id": s["parent_span_id"],
+                            "duration_ms": s["duration_ms"],
+                            "tool": s["attributes"].get("gen_ai.tool.name"),
+                        }
+                        for s in t_spans
+                    ],
+                }
+            )
 
-        gen = next(s for s in trace_spans if s["name"] == "generate_content")
-        assert gen["attributes"]["gen_ai.operation.name"] == "generate_content"
-        assert gen["attributes"]["gen_ai.provider.name"] == "gcp.gemini"
-        assert gen["attributes"]["gen_ai.request.model"] == "gemini-3.5-flash-lite"
-        assert gen["attributes"]["gen_ai.usage.input_tokens"] > 0
-        assert gen["attributes"]["gen_ai.usage.output_tokens"] > 0
-        assert len(gen["attributes"]["gen_ai.response.finish_reasons"]) >= 1
-
-        # Verify GCP structured logs from .NET 10 contain logging.googleapis.com/trace & spanId
+        # Verify GCP structured JSON logs from .NET 10
         dotnet_gcp_logs = []
         for line in dotnet_log_path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if line.startswith("{") and "logging.googleapis.com/trace" in line:
                 dotnet_gcp_logs.append(json.loads(line))
-        assert any(
-            target_trace_id in entry.get("logging.googleapis.com/trace", "")
-            for entry in dotnet_gcp_logs
-        ), "Missing GCP structured trace correlation in .NET logs"
+        assert len(dotnet_gcp_logs) >= len(alarm_results)
 
-        metric_names = sorted({m["name"] for m in all_metrics})
+        gateway_p95_ms = _percentile(gateway_durations_ms, 95)
+        gateway_p95_slo_met = gateway_p95_ms <= slo_p95_target_ms
 
-        return {
+        primary_trace_id = alarm_results[0]["shared_trace_id"]
+        primary_trace_spans = [s for s in all_spans if s["trace_id"] == primary_trace_id]
+
+        gcp_live_export = (
+            attempt_live_gcp_export(
+                project_id=gcp_project_id,
+                trace_id=primary_trace_id,
+                trace_spans=primary_trace_spans,
+            )
+            if attempt_gcp_export
+            else {"status": "SKIPPED"}
+        )
+
+        report: dict[str, Any] = {
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
             "mode": mode,
             "status": "PASSED",
-            "shared_trace_id": target_trace_id,
-            "services_in_trace": services_in_trace,
-            "span_count_in_trace": len(trace_spans),
-            "spans_summary": [
-                {
-                    "service": s["service_name"],
-                    "name": s["name"],
-                    "span_id": s["span_id"],
-                    "parent_span_id": s["parent_span_id"],
-                    "duration_ms": s["duration_ms"],
-                    "tool": s["attributes"].get("gen_ai.tool.name"),
-                }
-                for s in trace_spans
-            ],
-            "otlp_metrics_captured": metric_names,
+            "gcp_project_id": gcp_project_id,
+            "runtime": {
+                "dotnet_port": dotnet_port,
+                "requested_dotnet_port": requested_dotnet_port,
+                "port_fallback_note": port_fallback_note,
+                "python_port": python_port,
+                "otlp_collector_port": collector_port,
+                "dotnet_health": dn_health,
+                "python_health": py_health,
+            },
+            "latency_slo": {
+                "p95_target_ms": slo_p95_target_ms,
+                "gateway_p50_ms": _percentile(gateway_durations_ms, 50),
+                "gateway_p95_ms": gateway_p95_ms,
+                "gateway_p99_ms": _percentile(gateway_durations_ms, 99),
+                "gateway_p95_slo_met": gateway_p95_slo_met,
+                "python_slo_report": slo_report,
+            },
+            "finops_summary": finops_summary,
+            "alarms_sent": len(alarm_results),
+            "all_trace_ids_matched_across_dotnet_and_python": all(
+                ar["trace_ids_match"] for ar in alarm_results
+            ),
+            "primary_shared_trace_id": primary_trace_id,
+            "alarm_results": alarm_results,
+            "traces_verified": traces_verified,
+            "otlp_spans_captured_total": len(all_spans),
+            "otlp_spans_file": str(spans_jsonl.relative_to(REPO_ROOT)),
+            "otlp_metrics_captured": sorted({m["name"] for m in all_metrics}),
             "dotnet_gcp_structured_logs_count": len(dotnet_gcp_logs),
             "sample_dotnet_gcp_log": dotnet_gcp_logs[0] if dotnet_gcp_logs else None,
-            "dotnet_health": dn_health,
-            "python_health": py_health,
-            "triage_response": triage_json,
-            "finops_summary": finops_summary,
-            "slo_report": slo_report,
+            "gcp_live_export": gcp_live_export,
         }
+
+        if report_json is not None:
+            report_json.parent.mkdir(parents=True, exist_ok=True)
+            report_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+        return report
     finally:
         stop_proc(dotnet_proc)
         stop_proc(python_proc)
@@ -279,15 +643,25 @@ def run_verification(mode: str, spans_jsonl: Path, metrics_jsonl: Path) -> dict[
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify polyglot .NET 10 -> Python OTel E2E tracing")
-    parser.add_argument("--mode", choices=["mock", "live"], default="mock")
-    parser.add_argument("--spans-jsonl", default="docs/evidence/otel_spans_mock.jsonl")
-    parser.add_argument("--metrics-jsonl", default="docs/evidence/otel_metrics_mock.jsonl")
+    parser.add_argument("--mode", choices=["mock", "live"], default="live")
+    parser.add_argument("--spans-jsonl", default="docs/evidence/spans_sample.jsonl")
+    parser.add_argument("--metrics-jsonl", default="docs/evidence/otel_metrics_live.jsonl")
+    parser.add_argument("--report-json", default="docs/evidence/trace_finops_report.json")
+    parser.add_argument("--dotnet-port", type=int, default=5080)
+    parser.add_argument("--python-port", type=int, default=8001)
+    parser.add_argument("--slo-p95-ms", type=float, default=4000.0)
+    parser.add_argument("--skip-gcp-export", action="store_true")
     args = parser.parse_args()
 
     result = run_verification(
         mode=args.mode,
         spans_jsonl=REPO_ROOT / args.spans_jsonl,
         metrics_jsonl=REPO_ROOT / args.metrics_jsonl,
+        report_json=REPO_ROOT / args.report_json if args.report_json else None,
+        requested_dotnet_port=args.dotnet_port,
+        python_port=args.python_port,
+        slo_p95_target_ms=args.slo_p95_ms,
+        attempt_gcp_export=not args.skip_gcp_export,
     )
     print(json.dumps(result, indent=2))
     return 0

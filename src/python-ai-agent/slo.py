@@ -11,8 +11,8 @@ from opentelemetry import metrics
 from schemas import SpanLatencyCheck
 
 DEFAULT_SLO_TARGETS_MS: dict[str, float] = {
-    "scada.gateway.ingest": 5000.0,
-    "invoke_agent": 4500.0,
+    "scada.gateway.ingest": 4000.0,
+    "invoke_agent": 4000.0,
     "execute_tool": 250.0,
     "generate_content": 3500.0,
 }
@@ -33,16 +33,20 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
 
 
 class SpanLatencySloEvaluator:
-    """Evaluates per-span latency SLOs and tracks error budget compliance."""
+    """Evaluates per-span latency SLOs (including configurable p95 <= 4000ms) and error budget compliance."""
 
     def __init__(
         self,
         meter: metrics.Meter | None = None,
         targets_ms: dict[str, float] | None = None,
         objective_pct: float = 99.0,
+        p95_target_ms: float = 4000.0,
     ) -> None:
         self._meter = meter or metrics.get_meter("python-scada-ai-agent", "1.0.0")
+        self._p95_target_ms = p95_target_ms
         self._targets_ms = dict(DEFAULT_SLO_TARGETS_MS)
+        self._targets_ms["invoke_agent"] = p95_target_ms
+        self._targets_ms["scada.gateway.ingest"] = p95_target_ms
         if targets_ms:
             self._targets_ms.update(targets_ms)
         self._objective_pct = objective_pct
@@ -108,19 +112,27 @@ class SpanLatencySloEvaluator:
                     if allowed_error_rate > 0
                     else (100.0 if violations == 0 else 0.0)
                 )
+                p95_ms = _percentile(sorted_vals, 95)
+                target_ms = self._targets_ms.get(span_name, self._p95_target_ms)
                 spans_report[span_name] = {
                     "count": total,
-                    "target_ms": self._targets_ms.get(span_name, 2000.0),
+                    "target_ms": target_ms,
                     "p50_ms": _percentile(sorted_vals, 50),
-                    "p95_ms": _percentile(sorted_vals, 95),
+                    "p95_ms": p95_ms,
                     "p99_ms": _percentile(sorted_vals, 99),
+                    "p95_slo_met": p95_ms <= target_ms,
                     "violations": violations,
                     "compliance_pct": compliance_pct,
                     "objective_pct": self._objective_pct,
                     "error_budget_remaining_pct": budget_remaining_pct,
                 }
+            overall_p95_slo_met = all(
+                entry["p95_ms"] <= self._p95_target_ms for entry in spans_report.values()
+            )
             return {
                 "objective_pct": self._objective_pct,
+                "p95_slo_target_ms": self._p95_target_ms,
+                "overall_p95_slo_met": overall_p95_slo_met,
                 "targets_ms": dict(self._targets_ms),
                 "spans": spans_report,
             }

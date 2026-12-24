@@ -1,0 +1,38 @@
+# Multi-stage Dockerfile for Service A: .NET 10 SCADA Telemetry Gateway
+# Build from repository root:
+#   docker build -f deploy/Dockerfile.dotnet -t dotnet-scada-gateway:latest .
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+COPY src/dotnet-scada-gateway/ScadaGateway.csproj src/dotnet-scada-gateway/
+RUN dotnet restore src/dotnet-scada-gateway/ScadaGateway.csproj
+
+COPY src/dotnet-scada-gateway/ src/dotnet-scada-gateway/
+RUN dotnet publish src/dotnet-scada-gateway/ScadaGateway.csproj \
+    -c Release \
+    -o /app/publish \
+    --no-restore \
+    /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+
+# Run as built-in non-root app user
+USER app
+
+ENV ASPNETCORE_URLS=http://0.0.0.0:5080 \
+    DOTNET_EnableDiagnostics=0 \
+    GCP_PROJECT_ID=project-05778878-b8ca-4804-b1f \
+    SLO_P95_TARGET_MS=4000.0 \
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
+    OTEL_ENABLE_OTLP_EXPORT=true
+
+COPY --from=build --chown=app:app /app/publish .
+
+EXPOSE 5080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:5080/health || exit 1
+
+ENTRYPOINT ["dotnet", "ScadaGateway.dll"]

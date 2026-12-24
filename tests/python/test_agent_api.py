@@ -97,3 +97,57 @@ def test_agent_extracts_w3c_traceparent_and_emits_three_genai_child_spans():
     assert gen_span.attributes["gen_ai.usage.input_tokens"] > 0
     assert gen_span.attributes["gen_ai.usage.output_tokens"] > 0
     assert list(gen_span.attributes["gen_ai.response.finish_reasons"]) == ["stop"]
+    assert invoke_span.attributes["finops.budget_breached"] is False
+
+
+def test_agent_flags_finops_budget_breached_on_low_budget_cap():
+    exporter = InMemorySpanExporter()
+    settings = AgentSettings(
+        agent_mode="mock",
+        gemini_model="gemini-3.5-flash-lite",
+        enable_otlp_export=False,
+        enable_gcp_trace=False,
+        enable_console_export=False,
+        slo_p95_target_ms=4000.0,
+    )
+    app = create_app(settings=settings, extra_span_exporters=[exporter], configure_otel=True)
+
+    incoming_trace_id = "11223344556677889900aabbccddeeff"
+    traceparent = f"00-{incoming_trace_id}-aabbccdd11223344-01"
+
+    payload = {
+        "asset_id": "COMPRESSOR-03",
+        "plant_id": "PLANT-NORTH-02",
+        "severity": "HIGH",
+        "telemetry_readings": {
+            "discharge_temp_c": 128.5,
+            "discharge_pressure_bar": 11.1,
+            "motor_current_a": 74.2,
+        },
+        "alarm_message": "Discharge temperature HI-HI alarm on COMPRESSOR-03",
+        "max_cost_usd": 0.00001,
+    }
+
+    with TestClient(app) as client:
+        resp = client.post("/agent/triage", json=payload, headers={"traceparent": traceparent})
+        assert resp.status_code == 200
+        body = resp.json()
+
+        assert body["trace_id"] == incoming_trace_id
+        assert body["loto_sop_id"] == "LOTO-COMP-03-REV1"
+        assert body["finops"]["budget_breached"] is True
+        assert body["finops"]["budget_alert"] is True
+        assert body["finops"]["budget_cap_usd"] == 0.00001
+        assert "exceeded cap" in (body["finops"]["budget_breach_reason"] or "")
+
+        slo_resp = client.get("/metrics/slo")
+        assert slo_resp.status_code == 200
+        assert slo_resp.json()["p95_slo_target_ms"] == 4000.0
+        assert slo_resp.json()["overall_p95_slo_met"] is True
+
+    spans = exporter.get_finished_spans()
+    traced = [s for s in spans if f"{s.get_span_context().trace_id:032x}" == incoming_trace_id]
+    invoke_span = next(s for s in traced if s.name == "invoke_agent")
+    gen_span = next(s for s in traced if s.name == "generate_content")
+    assert invoke_span.attributes["finops.budget_breached"] is True
+    assert gen_span.attributes["finops.budget_breached"] is True
