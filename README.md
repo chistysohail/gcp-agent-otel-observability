@@ -112,7 +112,9 @@ Every metric below is backed by real command output and OTLP recordings committe
 
 ---
 
-## Local Run, Outage Drill & Cost-Cleanup Commands
+## 2-Minute Reviewer Reproduction: Happy-Path Tracing & Negative-Path AI-Outage Drill
+
+Reviewers can reproduce both **happy-path polyglot distributed tracing** (`.NET 10 -> Python -> OTLP`) and **negative-path AI-outage resilience** (`.NET 10` deterministic OSHA 1910.147 fallback while Python/Gemini is down) in under 2 minutes with zero cloud credentials required:
 
 ### 1. Prerequisites & Environment Setup
 
@@ -121,35 +123,37 @@ Every metric below is backed by real command output and OTLP recordings committe
 source ~/venv/bin/activate
 pip install -r requirements.txt
 
-# Optional: configure GOOGLE_API_KEY in gitignored .env for live Gemini calls
+# Optional (live Gemini + GCP export only): configure GOOGLE_API_KEY in gitignored .env
 cp .env.example .env
 chmod 600 .env
 ```
 
-### 2. Run Unit & Integration Tests
+### 2. Run Unit & Integration Tests (`.NET 10` xUnit + `Python` pytest)
 
 ```bash
-# .NET 10 build & xUnit integration + resilience tests
+# .NET 10 build & xUnit integration + AI-outage resilience tests (5 tests)
 dotnet build src/dotnet-scada-gateway/ScadaGateway.csproj
 dotnet test tests/ScadaGateway.Tests/ScadaGateway.Tests.csproj --verbosity normal
 
-# Python pytest suite
+# Python pytest suite (9 tests)
 source ~/venv/bin/activate
 pytest -v
 ```
 
-### 3. Run Polyglot E2E Verification (Offline Mock CI & Live Gemini + Cloud Trace)
+### 3. Happy-Path Polyglot Distributed Tracing (Offline Mock CI & Live Gemini + Cloud Trace)
 
 ```bash
 source ~/venv/bin/activate
 
-# Zero-secret deterministic mock mode (identical to GitHub Actions CI gate)
+# (A) Zero-secret Happy-Path Polyglot Trace (identical to GitHub Actions CI gate)
+# Starts local OTLP collector + Python agent (mock) + .NET 10 gateway, sends 3 SCADA alarms,
+# and asserts shared W3C trace_id across 11 spans, Token FinOps, and p95 <= 4000ms SLO:
 AGENT_MODE=mock python scripts/verify_e2e.py --mode mock --skip-gcp-export \
   --dotnet-port 5180 --python-port 8001 --slo-p95-ms 4000.0 \
   --spans-jsonl docs/evidence/otel_spans_mock.jsonl \
   --metrics-jsonl docs/evidence/otel_metrics_mock.jsonl
 
-# Live Gemini (gemini-3.5-flash-lite) + Google Cloud Trace/Logging export
+# (B) Optional Live Gemini (gemini-3.5-flash-lite) + Google Cloud Trace / Logging export:
 python scripts/verify_e2e.py --mode live \
   --dotnet-port 5180 --python-port 8001 --slo-p95-ms 4000.0 \
   --spans-jsonl docs/evidence/spans_sample.jsonl \
@@ -157,13 +161,33 @@ python scripts/verify_e2e.py --mode live \
   --report-json docs/evidence/trace_finops_report.json
 ```
 
-### 4. Run the AI-Outage Deterministic Fallback Drill
+### 4. Negative-Path AI-Outage Drill Commands (AI-Down Resilience)
 
-Starts **only** the local OTLP collector and `.NET 10` SCADA Gateway (with Python intentionally stopped), sends a `CRITICAL` `PUMP-01` alarm, and verifies HTTP 200 deterministic OSHA 1910.147 fallback + `ai.fallback.activated` span event + `scada.gateway.fallback_total` metric:
+Reproduces an AI service outage by starting **only** the local OTLP collector and `.NET 10` SCADA Gateway while the Python AI Agent is intentionally stopped (`Connection refused`), sending a `CRITICAL` `PUMP-01` alarm, and proving:
+- **HTTP 200** deterministic OSHA 1910.147 Lockout/Tagout response (`triage_mode: "deterministic_fallback"`, `ai_status: "degraded_unavailable"`, `ot_write_policy: "read_only"`), never HTTP 500
+- Exact isolation device IDs (`MCC-BAY-A-BKR-01`, `MOV-CW-101A`, `MOV-CW-102A`) and preserved telemetry readings
+- `scada.gateway.ingest` span status `STATUS_CODE_OK` with `ai.fallback.activated` span event, downstream `POST` span `STATUS_CODE_ERROR`, and `scada.gateway.fallback_total` metric incremented:
 
 ```bash
+# Option A: Automated 1-command outage drill (recommended — completes in ~5 seconds)
 source ~/venv/bin/activate
 python scripts/run_outage_drill.py --output docs/evidence/ai_outage_fallback.json
+
+# Option B: Manual curl drill against a standalone .NET 10 gateway pointing at a dead AI port
+PYTHON_AGENT_URL=http://127.0.0.1:18999 ASPNETCORE_URLS=http://127.0.0.1:5182 \
+  dotnet run --project src/dotnet-scada-gateway/ScadaGateway.csproj &
+GW_PID=$!
+sleep 3
+curl -sS -X POST http://127.0.0.1:5182/api/v1/alarms/triage \
+  -H "Content-Type: application/json" \
+  -d '{
+    "asset_id": "PUMP-01",
+    "plant_id": "PLANT-WEST-01",
+    "severity": "CRITICAL",
+    "telemetry_readings": {"bearing_temp_c": 95.2, "vibration_mm_s": 10.6, "suction_pressure_bar": 0.9},
+    "alarm_message": "Bearing temperature HI-HI alarm (AI outage drill)"
+  }' | python3 -m json.tool
+kill $GW_PID
 ```
 
 ### 5. Check Google Cloud Observability Readiness (`project-05778878-b8ca-4804-b1f`)
@@ -175,9 +199,23 @@ python scripts/check_gcp_observability.py
 
 Required least-privilege writer roles for live GCP export: `roles/telemetry.writer`, `roles/cloudtrace.agent`, and `roles/logging.logWriter`.
 
-### 6. Terraform Validation & Cost-Cleanup Guardrails
+---
 
-By default, `deploy_cloud_run = false` so zero billable GCP compute or database resources are provisioned. When Cloud Run templates are optionally enabled, scaling is hard-capped at `max_instance_count = 2` (`min_instance_count = 0`).
+## Cloud Cost Table & Terraform Cleanup Guardrails (`$0.00` Active Spend)
+
+This repository is engineered for **$0.00 active GCP infrastructure spend** (`deploy_cloud_run = false` by default in [`infra/terraform/variables.tf`](infra/terraform/variables.tf)). Live observability verification exports only a handful of OTLP spans and structured logs within GCP's free tier, and all billable compute/database resources remain unprovisioned (verified in [`docs/evidence/teardown.log`](docs/evidence/teardown.log)).
+
+| Resource / Service | Terraform / Config Setting | Guardrail / Tier | Active Count | Monthly Active GCP Spend |
+| :--- | :--- | :--- | :---: | :---: |
+| **Cloud Run v2 (`.NET 10` Gateway & `Python` Agent)** | `deploy_cloud_run = false` (default) | If enabled: `min_instance_count = 0`, `max_instance_count = 2` | `0` services | **`$0.00`** |
+| **Cloud SQL** | Not provisioned | N/A (stateless telemetry gateway) | `0` instances | **`$0.00`** |
+| **GKE / NAT Gateway / Cloud Composer** | Forbidden / Not provisioned | Zero always-on networking or cluster spend | `0` resources | **`$0.00`** |
+| **Cloud Trace & Telemetry API (`telemetry.googleapis.com`)** | Live OTLP export verification | GCP free tier (`2.5M` spans/mo free; `< 50` spans exported) | Free tier | **`$0.00`** |
+| **Cloud Logging (`logging.googleapis.com`)** | Structured JSON trace-correlated logs | GCP free tier (`50 GiB`/mo free; `< 10 KB` written) | Free tier | **`$0.00`** |
+| **Gemini API (`gemini-3.5-flash-lite`)** | Mock mode (`AGENT_MODE=mock`) default in CI | Optional live verification: `2,416` tokens (`$0.000379` one-time) | On-demand only | **`$0.00`** idle |
+| **Total Active GCP Spend** | **`deploy_cloud_run = false`** | **Verified via `gcloud run`/`gcloud sql` (`0` items)** | **0 billable** | **`$0.00 / month`** |
+
+### Terraform Validation & Cost-Cleanup Commands
 
 ```bash
 # Offline IaC validation
@@ -185,6 +223,6 @@ cd infra/terraform
 terraform init -backend=false
 terraform validate
 
-# Destroy any optionally provisioned GCP resources to guarantee $0 idle cost
+# Destroy any optionally provisioned GCP resources to guarantee $0.00 idle spend
 terraform destroy -auto-approve
 ```
