@@ -1,0 +1,89 @@
+name: Polyglot OTel CI Gate
+
+on:
+  push:
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  polyglot-otel-ci:
+    name: .NET 10 + Python + OTel E2E + Terraform Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build .NET 10 SCADA Gateway & run xUnit tests
+        run: |
+          dotnet build src/dotnet-scada-gateway/ScadaGateway.csproj
+          dotnet test tests/ScadaGateway.Tests/ScadaGateway.Tests.csproj --verbosity normal
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Python dependencies & run pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pytest -v
+
+      - name: Run Polyglot Mock E2E + FinOps & SLO Gate + AI-Outage Drill
+        env:
+          AGENT_MODE: mock
+        run: |
+          python scripts/verify_e2e.py \
+            --mode mock \
+            --skip-gcp-export \
+            --dotnet-port 5180 \
+            --python-port 8001 \
+            --slo-p95-ms 4000.0 \
+            --spans-jsonl /tmp/ci_otel_spans.jsonl \
+            --metrics-jsonl /tmp/ci_otel_metrics.jsonl \
+            --report-json /tmp/ci_trace_finops_report.json
+
+          python - <<'EOF'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("/tmp/ci_trace_finops_report.json").read_text(encoding="utf-8"))
+          assert report["status"] == "PASSED", "E2E verification did not pass"
+          assert report["all_trace_ids_matched_across_dotnet_and_python"] is True, "Trace IDs diverged"
+          assert report["latency_slo"]["gateway_p95_slo_met"] is True, "Gateway p95 latency SLO breached"
+          assert report["latency_slo"]["python_slo_report"]["overall_p95_slo_met"] is True, "Python p95 latency SLO breached"
+          assert report["finops_summary"]["total_calls"] == 3, "Expected 3 FinOps calls"
+          assert report["finops_summary"]["budget_breaches"] == 1, "Expected 1 intentional low-budget breach"
+          alarms = report["alarms_sent"]
+          p95_ms = report["latency_slo"]["gateway_p95_ms"]
+          tokens = report["finops_summary"]["total_tokens"]
+          breaches = report["finops_summary"]["budget_breaches"]
+          print(f"CI Gate PASSED: alarms={alarms}, gateway_p95_ms={p95_ms}, total_tokens={tokens}, budget_breaches={breaches}")
+          EOF
+
+          python scripts/run_outage_drill.py --output /tmp/ci_ai_outage_fallback.json
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Validate Terraform IaC
+        working-directory: infra/terraform
+        run: |
+          terraform init -backend=false
+          terraform validate
