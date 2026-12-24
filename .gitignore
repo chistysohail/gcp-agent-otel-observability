@@ -1,0 +1,38 @@
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+service-account*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.venv/
+venv/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+TestResults/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform.lock.hcl
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+*.swp

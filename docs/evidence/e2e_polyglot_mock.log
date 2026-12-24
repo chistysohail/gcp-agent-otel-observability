@@ -1,0 +1,355 @@
+{
+  "mode": "mock",
+  "status": "PASSED",
+  "shared_trace_id": "10e09e3f0d0a900e28a3ac82049ee529",
+  "services_in_trace": [
+    "dotnet-scada-gateway",
+    "python-scada-ai-agent"
+  ],
+  "span_count_in_trace": 11,
+  "spans_summary": [
+    {
+      "service": "dotnet-scada-gateway",
+      "name": "POST /api/v1/alarms/triage",
+      "span_id": "b281f46b1c3f3420",
+      "parent_span_id": null,
+      "duration_ms": 150.459,
+      "tool": null
+    },
+    {
+      "service": "dotnet-scada-gateway",
+      "name": "POST",
+      "span_id": "57dc7d62d2cbc8c3",
+      "parent_span_id": "4134a1e3221afab6",
+      "duration_ms": 54.396,
+      "tool": null
+    },
+    {
+      "service": "dotnet-scada-gateway",
+      "name": "scada.gateway.ingest",
+      "span_id": "4134a1e3221afab6",
+      "parent_span_id": "b281f46b1c3f3420",
+      "duration_ms": 107.796,
+      "tool": null
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "POST /agent/triage http receive",
+      "span_id": "b873c7b235ec5a41",
+      "parent_span_id": "47b0329aa70df11f",
+      "duration_ms": 0.046,
+      "tool": null
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "POST /agent/triage http send",
+      "span_id": "329b54584b1708e0",
+      "parent_span_id": "47b0329aa70df11f",
+      "duration_ms": 0.032,
+      "tool": null
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "POST /agent/triage http send",
+      "span_id": "b8cbfced54f85d61",
+      "parent_span_id": "47b0329aa70df11f",
+      "duration_ms": 0.027,
+      "tool": null
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "POST /agent/triage",
+      "span_id": "47b0329aa70df11f",
+      "parent_span_id": "57dc7d62d2cbc8c3",
+      "duration_ms": 4.162,
+      "tool": null
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "execute_tool",
+      "span_id": "36312cb28e2ed561",
+      "parent_span_id": "960fb001c2169505",
+      "duration_ms": 0.065,
+      "tool": "scada.fetch_telemetry"
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "execute_tool",
+      "span_id": "35d701b2c50129e7",
+      "parent_span_id": "960fb001c2169505",
+      "duration_ms": 0.048,
+      "tool": "scada.lookup_loto_sop"
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "generate_content",
+      "span_id": "453836d195722ec5",
+      "parent_span_id": "960fb001c2169505",
+      "duration_ms": 0.057,
+      "tool": null
+    },
+    {
+      "service": "python-scada-ai-agent",
+      "name": "invoke_agent",
+      "span_id": "960fb001c2169505",
+      "parent_span_id": "47b0329aa70df11f",
+      "duration_ms": 1.321,
+      "tool": null
+    }
+  ],
+  "otlp_metrics_captured": [
+    "aspnetcore.memory_pool.allocated",
+    "aspnetcore.memory_pool.pooled",
+    "aspnetcore.memory_pool.rented",
+    "aspnetcore.routing.match_attempts",
+    "finops.token_cost_usd",
+    "gen_ai.client.token.usage",
+    "http.client.active_requests",
+    "http.client.open_connections",
+    "http.client.request.duration",
+    "http.client.request.time_in_queue",
+    "http.server.active_requests",
+    "http.server.duration",
+    "http.server.request.duration",
+    "http.server.response.size",
+    "kestrel.active_connections",
+    "kestrel.connection.duration",
+    "kestrel.queued_connections",
+    "scada.alarms.received",
+    "scada.gateway.duration_ms",
+    "slo.span.latency_ms"
+  ],
+  "dotnet_gcp_structured_logs_count": 2,
+  "sample_dotnet_gcp_log": {
+    "timestamp": "2026-12-24T02:08:13.8911552+00:00",
+    "severity": "INFO",
+    "message": "Ingested SCADA alarm for asset PUMP-04 at PLANT-WEST-01; forwarding to Python AI agent",
+    "service": "dotnet-scada-gateway",
+    "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/10e09e3f0d0a900e28a3ac82049ee529",
+    "logging.googleapis.com/spanId": "4134a1e3221afab6",
+    "logging.googleapis.com/trace_sampled": true,
+    "scada.asset_id": "PUMP-04",
+    "scada.plant_id": "PLANT-WEST-01",
+    "scada.alarm_severity": "CRITICAL",
+    "ot.write_policy": "read_only"
+  },
+  "dotnet_health": {
+    "status": "healthy",
+    "service": "dotnet-scada-gateway",
+    "runtime": ".NET 10.0.16",
+    "ot_write_policy": "read_only",
+    "gcp_project_id": "project-05778878-b8ca-4804-b1f"
+  },
+  "python_health": {
+    "status": "healthy",
+    "service": "python-scada-ai-agent",
+    "agent_name": "scada-triage-agent",
+    "agent_mode": "mock",
+    "model": "gemini-3.5-flash-lite",
+    "ot_write_policy": "read_only",
+    "exporters": [
+      "otlp-http:http://127.0.0.1:4318/v1/traces"
+    ]
+  },
+  "triage_response": {
+    "trace_id": "10e09e3f0d0a900e28a3ac82049ee529",
+    "gateway_span_id": "4134a1e3221afab6",
+    "asset_id": "PUMP-04",
+    "plant_id": "PLANT-WEST-01",
+    "severity": "CRITICAL",
+    "ot_write_policy": "read_only",
+    "gateway_duration_ms": 101.05,
+    "gateway_slo_target_ms": 2500,
+    "gateway_within_slo": true,
+    "agent_triage": {
+      "trace_id": "10e09e3f0d0a900e28a3ac82049ee529",
+      "span_id": "960fb001c2169505",
+      "conversation_id": "conv-e2e-mock-001",
+      "asset_id": "PUMP-04",
+      "plant_id": "PLANT-WEST-01",
+      "severity": "CRITICAL",
+      "ot_write_policy": "read_only",
+      "agent_mode": "mock",
+      "model": "gemini-3.5-flash-lite",
+      "triage_priority": "P1-IMMEDIATE",
+      "root_cause_hypothesis": "Deterministic triage for PUMP-04: threshold breach on bearing_temp_c, vibration_mm_s, suction_pressure_bar indicating bearing overheating or cavitation risk.",
+      "recommended_actions": [
+        "Keep OT control plane read-only and notify PLANT-WEST-01 shift supervisor.",
+        "Verify live gauges on PUMP-04 against SCADA historian trend.",
+        "Require human approval and execute LOTO-PUMP-04-REV3 before mechanical inspection."
+      ],
+      "loto_sop_id": "LOTO-PUMP-04-REV3",
+      "requires_human_approval": true,
+      "tool_outputs": {
+        "scada.fetch_telemetry": {
+          "tool_call_id": "call_5b1dffaba624",
+          "asset_id": "PUMP-04",
+          "plant_id": "PLANT-WEST-01",
+          "ot_write_policy": "read_only",
+          "live_readings": {
+            "bearing_temp_c": 98.4,
+            "vibration_mm_s": 11.2,
+            "suction_pressure_bar": 0.8
+          },
+          "baseline": {
+            "bearing_temp_c": {
+              "nominal": 62.0,
+              "hi_hi": 90.0
+            },
+            "vibration_mm_s": {
+              "nominal": 2.8,
+              "hi_hi": 8.0
+            },
+            "suction_pressure_bar": {
+              "nominal": 2.4,
+              "lo_lo": 1.2
+            }
+          },
+          "anomalies": [
+            {
+              "metric": "bearing_temp_c",
+              "observed": 98.4,
+              "limit": 90.0,
+              "condition": "HI_HI_EXCEEDED",
+              "delta_from_nominal": 36.4
+            },
+            {
+              "metric": "vibration_mm_s",
+              "observed": 11.2,
+              "limit": 8.0,
+              "condition": "HI_HI_EXCEEDED",
+              "delta_from_nominal": 8.4
+            },
+            {
+              "metric": "suction_pressure_bar",
+              "observed": 0.8,
+              "limit": 1.2,
+              "condition": "LO_LO_BREACHED",
+              "delta_from_nominal": -1.6
+            }
+          ],
+          "anomaly_count": 3
+        },
+        "scada.lookup_loto_sop": {
+          "tool_call_id": "call_121e9891ba28",
+          "severity": "CRITICAL",
+          "ot_write_policy": "read_only",
+          "loto_sop_id": "LOTO-PUMP-04-REV3",
+          "title": "Centrifugal Pump Mechanical & Electrical Isolation",
+          "isolation_points": [
+            "MCC-Bucket-4B (480V Breaker - Lock & Verify Zero Energy)",
+            "Suction Valve HV-401 (Closed & Chained)",
+            "Discharge Valve HV-402 (Closed & Chained)",
+            "Casing Drain Valve DV-403 (Open to Vent/Depressurize)"
+          ],
+          "ppe_required": [
+            "Arc-flash Class 2",
+            "Safety glasses",
+            "Heat-resistant gloves"
+          ],
+          "requires_human_approval": true
+        }
+      },
+      "finops": {
+        "model": "gemini-3.5-flash-lite",
+        "input_tokens": 343,
+        "output_tokens": 115,
+        "total_tokens": 458,
+        "input_cost_usd": 3.43e-05,
+        "output_cost_usd": 4.6e-05,
+        "total_cost_usd": 8.03e-05,
+        "budget_alert": false
+      },
+      "slo_checks": [
+        {
+          "span_name": "execute_tool",
+          "duration_ms": 0.125,
+          "slo_target_ms": 250.0,
+          "within_slo": true
+        },
+        {
+          "span_name": "execute_tool",
+          "duration_ms": 0.109,
+          "slo_target_ms": 250.0,
+          "within_slo": true
+        },
+        {
+          "span_name": "generate_content",
+          "duration_ms": 0.123,
+          "slo_target_ms": 3500.0,
+          "within_slo": true
+        },
+        {
+          "span_name": "invoke_agent",
+          "duration_ms": 1.394,
+          "slo_target_ms": 4500.0,
+          "within_slo": true
+        }
+      ]
+    }
+  },
+  "finops_summary": {
+    "total_calls": 1,
+    "total_input_tokens": 343,
+    "total_output_tokens": 115,
+    "total_tokens": 458,
+    "total_cost_usd": 8.03e-05,
+    "avg_cost_per_call_usd": 8.03e-05,
+    "session_budget_usd": 1.0,
+    "max_call_cost_usd": 0.05,
+    "budget_utilization_pct": 0.008,
+    "budget_alerts": 0,
+    "by_model": {
+      "gemini-3.5-flash-lite": {
+        "calls": 1,
+        "input_tokens": 343,
+        "output_tokens": 115,
+        "total_cost_usd": 8.03e-05
+      }
+    }
+  },
+  "slo_report": {
+    "objective_pct": 99.0,
+    "targets_ms": {
+      "scada.gateway.ingest": 5000.0,
+      "invoke_agent": 4500.0,
+      "execute_tool": 250.0,
+      "generate_content": 3500.0
+    },
+    "spans": {
+      "execute_tool": {
+        "count": 2,
+        "target_ms": 250.0,
+        "p50_ms": 0.117,
+        "p95_ms": 0.124,
+        "p99_ms": 0.125,
+        "violations": 0,
+        "compliance_pct": 100.0,
+        "objective_pct": 99.0,
+        "error_budget_remaining_pct": 100.0
+      },
+      "generate_content": {
+        "count": 1,
+        "target_ms": 3500.0,
+        "p50_ms": 0.123,
+        "p95_ms": 0.123,
+        "p99_ms": 0.123,
+        "violations": 0,
+        "compliance_pct": 100.0,
+        "objective_pct": 99.0,
+        "error_budget_remaining_pct": 100.0
+      },
+      "invoke_agent": {
+        "count": 1,
+        "target_ms": 4500.0,
+        "p50_ms": 1.394,
+        "p95_ms": 1.394,
+        "p99_ms": 1.394,
+        "violations": 0,
+        "compliance_pct": 100.0,
+        "objective_pct": 99.0,
+        "error_budget_remaining_pct": 100.0
+      }
+    }
+  }
+}

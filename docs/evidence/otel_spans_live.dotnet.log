@@ -1,0 +1,20 @@
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://127.0.0.1:5180
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Production
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: /home/db/projects/gcp-agent-otel-observability/src/dotnet-scada-gateway
+{"timestamp":"2026-12-24T02:07:20.3472276\u002B00:00","severity":"INFO","message":"Ingested SCADA alarm for asset PUMP-04 at PLANT-WEST-01; forwarding to Python AI agent","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/2ffa533acb3e78ded412f4d613c24ab7","logging.googleapis.com/spanId":"db58b86cd2169d9b","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"PUMP-04","scada.plant_id":"PLANT-WEST-01","scada.alarm_severity":"CRITICAL","ot.write_policy":"read_only"}
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[100]
+      Start processing HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[100]
+      Sending HTTP request POST http://127.0.0.1:8001/agent/triage
+info: System.Net.Http.HttpClient.PythonAgentClient.ClientHandler[101]
+      Received HTTP response headers after 2936.0941ms - 200
+info: System.Net.Http.HttpClient.PythonAgentClient.LogicalHandler[101]
+      End processing HTTP request after 2950.033ms - 200
+{"timestamp":"2026-12-24T02:07:23.3197466\u002B00:00","severity":"INFO","message":"Completed SCADA alarm triage for asset PUMP-04 in 2973.79ms (within_slo=True)","service":"dotnet-scada-gateway","logging.googleapis.com/trace":"projects/project-05778878-b8ca-4804-b1f/traces/2ffa533acb3e78ded412f4d613c24ab7","logging.googleapis.com/spanId":"db58b86cd2169d9b","logging.googleapis.com/trace_sampled":true,"scada.asset_id":"PUMP-04","scada.plant_id":"PLANT-WEST-01","gateway_duration_ms":2973.79,"slo.within_target":true}
+info: Microsoft.Hosting.Lifetime[0]
+      Application is shutting down...

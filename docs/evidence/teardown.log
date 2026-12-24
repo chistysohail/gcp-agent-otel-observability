@@ -1,0 +1,7 @@
+=== Billable GCP Resource Verification (project-05778878-b8ca-4804-b1f) ===
+2026-12-24T02:08:15Z
+No terraform apply was executed; deploy_cloud_run defaults to false.
+--- Cloud Run services matching scada-otel / scada-gateway / scada-ai-agent ---
+WARNING: The following filter keys were not present in any resource : metadata.name
+--- Cloud SQL instances ---
+CONFIRMED: Zero billable compute/DB resources provisioned by gcp-agent-otel-observability.

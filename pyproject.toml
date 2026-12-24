@@ -1,0 +1,10 @@
+[project]
+name = "gcp-agent-otel-observability"
+version = "0.1.0"
+description = "Polyglot OpenTelemetry distributed tracing, span latency SLOs, and Token FinOps across .NET 10 SCADA Gateway, Python Gemini AI Agent, and Google Cloud Observability."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["src/python-ai-agent", "scripts"]
+testpaths = ["tests/python"]
+addopts = "-v --tb=short"

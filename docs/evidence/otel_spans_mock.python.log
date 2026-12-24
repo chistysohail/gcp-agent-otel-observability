@@ -1,0 +1,13 @@
+INFO:     Started server process [3356]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+INFO:     127.0.0.1:58012 - "GET /health HTTP/1.1" 200 OK
+{"timestamp": "2026-12-24T02:08:13.973031+00:00", "severity": "INFO", "message": "Completed AI triage for PUMP-04 (mock) tokens=458 cost_usd=0.00008030", "service": "python-scada-ai-agent", "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/10e09e3f0d0a900e28a3ac82049ee529", "logging.googleapis.com/spanId": "960fb001c2169505", "logging.googleapis.com/trace_sampled": true, "scada.asset_id": "PUMP-04", "scada.plant_id": "PLANT-WEST-01", "gen_ai.agent.name": "scada-triage-agent", "gen_ai.request.model": "gemini-3.5-flash-lite", "finops.token_cost_usd": 8.03e-05}
+INFO:     127.0.0.1:58020 - "POST /agent/triage HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58026 - "GET /metrics/finops HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58040 - "GET /metrics/slo HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [3356]
