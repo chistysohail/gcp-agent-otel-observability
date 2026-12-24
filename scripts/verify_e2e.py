@@ -17,9 +17,9 @@ from typing import Any
 
 import httpx
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
-from opentelemetry.proto.common.v1.common_pb2 import AnyValue, KeyValue
+from opentelemetry.proto.common.v1.common_pb2 import AnyValue, ArrayValue, InstrumentationScope, KeyValue
 from opentelemetry.proto.resource.v1.resource_pb2 import Resource as ProtoResource
-from opentelemetry.proto.trace.v1.trace_pb2 import ResourceSpans, ScopeSpans, Span as ProtoSpan
+from opentelemetry.proto.trace.v1.trace_pb2 import ResourceSpans, ScopeSpans, Span as ProtoSpan, Status as ProtoStatus
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GCP_PROJECT = "project-05778878-b8ca-4804-b1f"
@@ -77,14 +77,36 @@ def stop_proc(proc: subprocess.Popen | None) -> None:
         proc.wait(timeout=3)
 
 
-def _to_proto_kv(key: str, val: Any) -> KeyValue:
+def _to_proto_any_value(val: Any) -> AnyValue:
     if isinstance(val, bool):
-        return KeyValue(key=key, value=AnyValue(bool_value=val))
+        return AnyValue(bool_value=val)
     if isinstance(val, int):
-        return KeyValue(key=key, value=AnyValue(int_value=val))
+        return AnyValue(int_value=val)
     if isinstance(val, float):
-        return KeyValue(key=key, value=AnyValue(double_value=val))
-    return KeyValue(key=key, value=AnyValue(string_value=str(val)))
+        return AnyValue(double_value=val)
+    if isinstance(val, (list, tuple)):
+        return AnyValue(array_value=ArrayValue(values=[_to_proto_any_value(v) for v in val]))
+    return AnyValue(string_value=str(val))
+
+
+def _to_proto_kv(key: str, val: Any) -> KeyValue:
+    return KeyValue(key=key, value=_to_proto_any_value(val))
+
+
+def _to_proto_status(status_obj: dict[str, Any] | None) -> ProtoStatus | None:
+    if not status_obj:
+        return None
+    code_str = str(status_obj.get("code", "STATUS_CODE_UNSET")).upper()
+    code_map = {
+        "STATUS_CODE_UNSET": ProtoStatus.STATUS_CODE_UNSET,
+        "STATUS_CODE_OK": ProtoStatus.STATUS_CODE_OK,
+        "STATUS_CODE_ERROR": ProtoStatus.STATUS_CODE_ERROR,
+    }
+    code = code_map.get(code_str, ProtoStatus.STATUS_CODE_UNSET)
+    msg = str(status_obj.get("message") or "")
+    if code == ProtoStatus.STATUS_CODE_UNSET and not msg:
+        return None
+    return ProtoStatus(code=code, message=msg)
 
 
 def attempt_live_gcp_export(
@@ -92,14 +114,22 @@ def attempt_live_gcp_export(
     project_id: str,
     trace_id: str,
     trace_spans: list[dict[str, Any]],
+    enable_legacy_cloud_trace_v2: bool = False,
 ) -> dict[str, Any]:
-    """Attempt live export of captured polyglot trace spans to GCP Telemetry API, Cloud Trace, and Cloud Logging."""
+    """Export captured polyglot trace spans to GCP Telemetry API (native OTLP) and Cloud Logging.
+
+    By default, traces are exported ONLY via native OTLP (https://telemetry.googleapis.com/v1/traces)
+    to avoid duplicate span_id collisions and attribute masking caused by double-writing to legacy
+    cloudtrace.googleapis.com/v2/...:batchWrite. Legacy v2 is kept strictly as an opt-in fallback
+    when enable_legacy_cloud_trace_v2=True and native OTLP export fails.
+    """
     result: dict[str, Any] = {
         "project_id": project_id,
         "trace_id": trace_id,
         "cloud_console_trace_url": (
             f"https://console.cloud.google.com/traces/list?project={project_id}&tid={trace_id}"
         ),
+        "export_mode": "otlp_only",
         "telemetry_otlp_api": {},
         "cloud_trace_v2_api": {},
         "cloud_logging_api": {},
@@ -113,8 +143,14 @@ def attempt_live_gcp_export(
     if proc_tok.returncode != 0 or not proc_tok.stdout.strip():
         err = proc_tok.stderr.strip() or "ADC token unavailable"
         result["telemetry_otlp_api"] = {"status": "NO_ADC_TOKEN", "error": err}
-        result["cloud_trace_v2_api"] = {"status": "NO_ADC_TOKEN", "error": err}
+        result["cloud_trace_v2_api"] = (
+            {"status": "NO_ADC_TOKEN", "error": err}
+            if enable_legacy_cloud_trace_v2
+            else {"status": "SKIPPED_DEFAULT_OTLP_ONLY", "spans_sent": 0}
+        )
         result["cloud_logging_api"] = {"status": "NO_ADC_TOKEN", "error": err}
+        result["live_trace_export_succeeded"] = False
+        result["live_logging_export_succeeded"] = False
         return result
 
     access_token = proc_tok.stdout.strip()
@@ -127,28 +163,59 @@ def attempt_live_gcp_export(
 
         resource_spans = []
         for svc_name, svc_spans in by_service.items():
-            proto_spans = []
+            # Preserve captured resource attributes and ensure service.name & gcp.project_id are set
+            merged_res_attrs: dict[str, Any] = {}
+            for s in svc_spans:
+                for rk, rv in (s.get("resource_attributes") or {}).items():
+                    merged_res_attrs.setdefault(rk, rv)
+            merged_res_attrs["service.name"] = svc_name
+            merged_res_attrs["gcp.project_id"] = project_id
+
+            by_scope: dict[str, list[ProtoSpan]] = {}
             for s in svc_spans:
                 attrs = [_to_proto_kv(k, v) for k, v in (s.get("attributes") or {}).items()]
-                ps = ProtoSpan(
-                    trace_id=bytes.fromhex(s["trace_id"]),
-                    span_id=bytes.fromhex(s["span_id"]),
-                    parent_span_id=bytes.fromhex(s["parent_span_id"]) if s.get("parent_span_id") else b"",
-                    name=s["name"],
-                    start_time_unix_nano=int(s.get("start_time_unix_nano") or 0),
-                    end_time_unix_nano=int(s.get("end_time_unix_nano") or 0),
-                    attributes=attrs,
+                events = [
+                    ProtoSpan.Event(
+                        name=ev.get("name", ""),
+                        time_unix_nano=int(ev.get("time_unix_nano") or 0),
+                        attributes=[
+                            _to_proto_kv(ek, ev_val)
+                            for ek, ev_val in (ev.get("attributes") or {}).items()
+                        ],
+                    )
+                    for ev in (s.get("events") or [])
+                ]
+                proto_status = _to_proto_status(s.get("status"))
+                span_kwargs: dict[str, Any] = {
+                    "trace_id": bytes.fromhex(s["trace_id"]),
+                    "span_id": bytes.fromhex(s["span_id"]),
+                    "parent_span_id": bytes.fromhex(s["parent_span_id"])
+                    if s.get("parent_span_id")
+                    else b"",
+                    "name": s["name"],
+                    "start_time_unix_nano": int(s.get("start_time_unix_nano") or 0),
+                    "end_time_unix_nano": int(s.get("end_time_unix_nano") or 0),
+                    "attributes": attrs,
+                    "events": events,
+                }
+                if proto_status is not None:
+                    span_kwargs["status"] = proto_status
+                ps = ProtoSpan(**span_kwargs)
+                by_scope.setdefault(s.get("scope_name") or svc_name, []).append(ps)
+
+            scope_spans = [
+                ScopeSpans(
+                    scope=InstrumentationScope(name=scope_name),
+                    spans=scope_proto_spans,
                 )
-                proto_spans.append(ps)
+                for scope_name, scope_proto_spans in by_scope.items()
+            ]
             resource_spans.append(
                 ResourceSpans(
                     resource=ProtoResource(
-                        attributes=[
-                            KeyValue(key="service.name", value=AnyValue(string_value=svc_name)),
-                            KeyValue(key="gcp.project_id", value=AnyValue(string_value=project_id)),
-                        ]
+                        attributes=[_to_proto_kv(k, v) for k, v in merged_res_attrs.items()]
                     ),
-                    scope_spans=[ScopeSpans(spans=proto_spans)],
+                    scope_spans=scope_spans,
                 )
             )
 
@@ -175,45 +242,77 @@ def attempt_live_gcp_export(
     except Exception as exc:
         result["telemetry_otlp_api"] = {"status": "ERROR", "error": str(exc)}
 
-    # 2) Legacy Cloud Trace v2 REST batchWrite (https://cloudtrace.googleapis.com/v2/projects/{project}/traces:batchWrite)
-    try:
-        v2_spans = []
-        for s in trace_spans:
-            start_ns = int(s.get("start_time_unix_nano") or time.time_ns())
-            end_ns = int(s.get("end_time_unix_nano") or (start_ns + 1_000_000))
-            start_iso = datetime.fromtimestamp(start_ns / 1e9, tz=timezone.utc).isoformat().replace("+00:00", "Z")
-            end_iso = datetime.fromtimestamp(end_ns / 1e9, tz=timezone.utc).isoformat().replace("+00:00", "Z")
-            span_obj: dict[str, Any] = {
-                "name": f"projects/{project_id}/traces/{s['trace_id']}/spans/{s['span_id']}",
-                "spanId": s["span_id"],
-                "displayName": {"value": f"{s.get('service_name')}:{s['name']}"},
-                "startTime": start_iso,
-                "endTime": end_iso,
-            }
-            if s.get("parent_span_id"):
-                span_obj["parentSpanId"] = s["parent_span_id"]
-            v2_spans.append(span_obj)
-
-        resp_v2 = httpx.post(
-            f"https://cloudtrace.googleapis.com/v2/projects/{project_id}/traces:batchWrite",
-            json={"spans": v2_spans},
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "x-goog-user-project": project_id,
-            },
-            timeout=15.0,
-        )
+    # 2) Legacy Cloud Trace v2 REST batchWrite (opt-in fallback ONLY when native OTLP fails)
+    v2_endpoint = f"https://cloudtrace.googleapis.com/v2/projects/{project_id}/traces:batchWrite"
+    otlp_succeeded = result["telemetry_otlp_api"].get("status") == "SUCCESS"
+    if not enable_legacy_cloud_trace_v2:
         result["cloud_trace_v2_api"] = {
-            "endpoint": f"https://cloudtrace.googleapis.com/v2/projects/{project_id}/traces:batchWrite",
-            "status": "SUCCESS" if resp_v2.status_code == 200 else "BLOCKED_BY_IAM",
-            "http_status": resp_v2.status_code,
-            "spans_sent": len(v2_spans),
-            "detail": "Exported spans to Cloud Trace v2 API"
-            if resp_v2.status_code == 200
-            else resp_v2.text[:300],
+            "endpoint": v2_endpoint,
+            "status": "SKIPPED_DEFAULT_OTLP_ONLY",
+            "spans_sent": 0,
+            "detail": (
+                "Skipped by default to prevent duplicate span_id collisions with native OTLP "
+                "(pass --enable-legacy-cloud-trace-v2 to opt in as fallback)."
+            ),
         }
-    except Exception as exc:
-        result["cloud_trace_v2_api"] = {"status": "ERROR", "error": str(exc)}
+    elif otlp_succeeded:
+        result["cloud_trace_v2_api"] = {
+            "endpoint": v2_endpoint,
+            "status": "SKIPPED_OTLP_SUCCEEDED",
+            "spans_sent": 0,
+            "detail": (
+                "Legacy v2 fallback was opted in, but skipped because native OTLP export succeeded "
+                "(never sends the same span_ids twice)."
+            ),
+        }
+    else:
+        result["export_mode"] = "legacy_v2_fallback"
+        try:
+            v2_spans = []
+            for s in trace_spans:
+                start_ns = int(s.get("start_time_unix_nano") or time.time_ns())
+                end_ns = int(s.get("end_time_unix_nano") or (start_ns + 1_000_000))
+                start_iso = (
+                    datetime.fromtimestamp(start_ns / 1e9, tz=timezone.utc)
+                    .isoformat()
+                    .replace("+00:00", "Z")
+                )
+                end_iso = (
+                    datetime.fromtimestamp(end_ns / 1e9, tz=timezone.utc)
+                    .isoformat()
+                    .replace("+00:00", "Z")
+                )
+                span_obj: dict[str, Any] = {
+                    "name": f"projects/{project_id}/traces/{s['trace_id']}/spans/{s['span_id']}",
+                    "spanId": s["span_id"],
+                    "displayName": {"value": f"{s.get('service_name')}:{s['name']}"},
+                    "startTime": start_iso,
+                    "endTime": end_iso,
+                }
+                if s.get("parent_span_id"):
+                    span_obj["parentSpanId"] = s["parent_span_id"]
+                v2_spans.append(span_obj)
+
+            resp_v2 = httpx.post(
+                v2_endpoint,
+                json={"spans": v2_spans},
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "x-goog-user-project": project_id,
+                },
+                timeout=15.0,
+            )
+            result["cloud_trace_v2_api"] = {
+                "endpoint": v2_endpoint,
+                "status": "SUCCESS" if resp_v2.status_code == 200 else "BLOCKED_BY_IAM",
+                "http_status": resp_v2.status_code,
+                "spans_sent": len(v2_spans),
+                "detail": "Exported spans via opt-in legacy Cloud Trace v2 fallback"
+                if resp_v2.status_code == 200
+                else resp_v2.text[:300],
+            }
+        except Exception as exc:
+            result["cloud_trace_v2_api"] = {"status": "ERROR", "error": str(exc)}
 
     # 3) Google Cloud Logging API (https://logging.googleapis.com/v2/entries:write)
     try:
@@ -320,10 +419,12 @@ def run_verification(
     spans_jsonl: Path,
     metrics_jsonl: Path,
     report_json: Path | None = None,
+    cloud_trace_log: Path | None = None,
     requested_dotnet_port: int = 5080,
     python_port: int = 8001,
     slo_p95_target_ms: float = 4000.0,
     attempt_gcp_export: bool = True,
+    enable_legacy_cloud_trace_v2: bool = False,
     single_alarm: bool = False,
 ) -> dict[str, Any]:
     spans_jsonl.parent.mkdir(parents=True, exist_ok=True)
@@ -599,6 +700,7 @@ def run_verification(
                 project_id=gcp_project_id,
                 trace_id=primary_trace_id,
                 trace_spans=primary_trace_spans,
+                enable_legacy_cloud_trace_v2=enable_legacy_cloud_trace_v2,
             )
             if attempt_gcp_export
             else {"status": "SKIPPED"}
@@ -650,6 +752,27 @@ def run_verification(
             report_json.parent.mkdir(parents=True, exist_ok=True)
             report_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
+        if cloud_trace_log is not None:
+            primary_alarm = alarm_results[0]
+            cloud_trace_summary = {
+                "generated_at_utc": report["generated_at_utc"],
+                "project_id": gcp_project_id,
+                "mode": mode,
+                "asset_id": primary_alarm["asset_id"],
+                "model": gemini_model,
+                "shared_trace_id": primary_trace_id,
+                "cloud_trace_explorer_url": (
+                    f"https://console.cloud.google.com/traces/list?project={gcp_project_id}&tid={primary_trace_id}"
+                ),
+                "span_count_exported": len(primary_trace_spans),
+                "services_in_trace": sorted({s["service_name"] for s in primary_trace_spans}),
+                "gateway_duration_ms": primary_alarm["gateway_duration_ms"],
+                "finops": primary_alarm["finops"],
+                "gcp_live_export": gcp_live_export,
+            }
+            cloud_trace_log.parent.mkdir(parents=True, exist_ok=True)
+            cloud_trace_log.write_text(json.dumps(cloud_trace_summary, indent=2) + "\n", encoding="utf-8")
+
         return report
     finally:
         stop_proc(dotnet_proc)
@@ -663,10 +786,20 @@ def main() -> int:
     parser.add_argument("--spans-jsonl", default="docs/evidence/spans_sample.jsonl")
     parser.add_argument("--metrics-jsonl", default="docs/evidence/otel_metrics_live.jsonl")
     parser.add_argument("--report-json", default="docs/evidence/trace_finops_report.json")
+    parser.add_argument(
+        "--cloud-trace-log",
+        default="",
+        help="Optional path to write focused Cloud Trace export summary JSON (e.g. docs/evidence/cloud_trace_export.log)",
+    )
     parser.add_argument("--dotnet-port", type=int, default=5080)
     parser.add_argument("--python-port", type=int, default=8001)
     parser.add_argument("--slo-p95-ms", type=float, default=4000.0)
     parser.add_argument("--skip-gcp-export", action="store_true")
+    parser.add_argument(
+        "--enable-legacy-cloud-trace-v2",
+        action="store_true",
+        help="Opt-in fallback to legacy cloudtrace.googleapis.com/v2/...:batchWrite only if native OTLP export fails",
+    )
     parser.add_argument("--single-alarm", action="store_true")
     args = parser.parse_args()
 
@@ -675,10 +808,12 @@ def main() -> int:
         spans_jsonl=REPO_ROOT / args.spans_jsonl,
         metrics_jsonl=REPO_ROOT / args.metrics_jsonl,
         report_json=REPO_ROOT / args.report_json if args.report_json else None,
+        cloud_trace_log=REPO_ROOT / args.cloud_trace_log if args.cloud_trace_log else None,
         requested_dotnet_port=args.dotnet_port,
         python_port=args.python_port,
         slo_p95_target_ms=args.slo_p95_ms,
         attempt_gcp_export=not args.skip_gcp_export,
+        enable_legacy_cloud_trace_v2=args.enable_legacy_cloud_trace_v2,
         single_alarm=args.single_alarm,
     )
     print(json.dumps(result, indent=2))

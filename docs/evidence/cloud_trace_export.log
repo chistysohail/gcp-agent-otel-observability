@@ -1,25 +1,25 @@
 {
-  "generated_at_utc": "2026-12-24T02:19:40.051063+00:00",
+  "generated_at_utc": "2026-12-24T03:26:57.256577+00:00",
   "project_id": "project-05778878-b8ca-4804-b1f",
   "mode": "live",
   "asset_id": "PUMP-01",
   "model": "gemini-3.5-flash-lite",
-  "shared_trace_id": "472e070a069eb092d1ff4540d40b037a",
-  "cloud_trace_explorer_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=472e070a069eb092d1ff4540d40b037a",
+  "shared_trace_id": "983c52553eb73757e6a1a32e571a6644",
+  "cloud_trace_explorer_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=983c52553eb73757e6a1a32e571a6644",
   "span_count_exported": 11,
   "services_in_trace": [
     "dotnet-scada-gateway",
     "python-scada-ai-agent"
   ],
-  "gateway_duration_ms": 2820.37,
+  "gateway_duration_ms": 2818.3,
   "finops": {
     "model": "gemini-3.5-flash-lite",
-    "input_tokens": 698,
-    "output_tokens": 190,
-    "total_tokens": 888,
-    "input_cost_usd": 6.98e-05,
-    "output_cost_usd": 7.6e-05,
-    "total_cost_usd": 0.0001458,
+    "input_tokens": 699,
+    "output_tokens": 177,
+    "total_tokens": 876,
+    "input_cost_usd": 6.99e-05,
+    "output_cost_usd": 7.08e-05,
+    "total_cost_usd": 0.0001407,
     "budget_cap_usd": 0.05,
     "budget_cap_tokens": 10000,
     "budget_breached": false,
@@ -28,8 +28,9 @@
   },
   "gcp_live_export": {
     "project_id": "project-05778878-b8ca-4804-b1f",
-    "trace_id": "472e070a069eb092d1ff4540d40b037a",
-    "cloud_console_trace_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=472e070a069eb092d1ff4540d40b037a",
+    "trace_id": "983c52553eb73757e6a1a32e571a6644",
+    "cloud_console_trace_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=983c52553eb73757e6a1a32e571a6644",
+    "export_mode": "otlp_only",
     "telemetry_otlp_api": {
       "endpoint": "https://telemetry.googleapis.com/v1/traces",
       "status": "SUCCESS",
@@ -39,10 +40,9 @@
     },
     "cloud_trace_v2_api": {
       "endpoint": "https://cloudtrace.googleapis.com/v2/projects/project-05778878-b8ca-4804-b1f/traces:batchWrite",
-      "status": "SUCCESS",
-      "http_status": 200,
-      "spans_sent": 11,
-      "detail": "Exported spans to Cloud Trace v2 API"
+      "status": "SKIPPED_DEFAULT_OTLP_ONLY",
+      "spans_sent": 0,
+      "detail": "Skipped by default to prevent duplicate span_id collisions with native OTLP (pass --enable-legacy-cloud-trace-v2 to opt in as fallback)."
     },
     "cloud_logging_api": {
       "endpoint": "https://logging.googleapis.com/v2/entries:write",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 import time
@@ -32,6 +33,16 @@ def _run(cmd: list[str]) -> tuple[int, str, str]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Verify Google Cloud Observability APIs, ADC, IAM roles, and native OTLP trace export readiness."
+    )
+    parser.add_argument(
+        "--enable-legacy-cloud-trace-v2",
+        action="store_true",
+        help="Opt-in fallback probe for legacy CloudTraceSpanExporter (cloudtrace.googleapis.com/v2) only if native OTLP fails.",
+    )
+    args = parser.parse_args()
+
     warnings.filterwarnings("ignore", category=DeprecationWarning)
     report: dict[str, Any] = {
         "project_id": PROJECT_ID,
@@ -102,27 +113,7 @@ def main() -> int:
         probe_span_id = f"{ctx.span_id:016x}"
     finished_spans = in_mem.get_finished_spans()
 
-    # 1) Test direct CloudTraceSpanExporter (cloudtrace.googleapis.com)
-    try:
-        from opentelemetry.exporter.cloud_trace import CloudTraceSpanExporter
-
-        exporter = CloudTraceSpanExporter(project_id=PROJECT_ID)
-        export_result = exporter.export(finished_spans)
-        report["gcp_cloud_trace_export"] = {
-            "status": str(export_result),
-            "trace_id": probe_trace_id,
-            "has_roles_cloudtrace_agent": has_trace_agent,
-        }
-    except Exception as exc:
-        report["gcp_cloud_trace_export"] = {
-            "status": "BLOCKED_BY_IAM",
-            "missing_role": "roles/cloudtrace.agent",
-            "trace_id": probe_trace_id,
-            "error": str(exc),
-            "has_roles_cloudtrace_agent": has_trace_agent,
-        }
-
-    # 2) Test Telemetry API OTLP/HTTP endpoint (telemetry.googleapis.com) with a real span
+    # 1) Test Telemetry API OTLP/HTTP endpoint (telemetry.googleapis.com) with a real span (primary)
     try:
         import httpx
 
@@ -188,6 +179,42 @@ def main() -> int:
             report["gcp_telemetry_otlp_export"] = {"status": "NO_ADC_TOKEN"}
     except Exception as exc:
         report["gcp_telemetry_otlp_export"] = {"status": "ERROR", "error": str(exc)}
+
+    # 2) Legacy direct CloudTraceSpanExporter (opt-in fallback ONLY when native OTLP fails)
+    if not args.enable_legacy_cloud_trace_v2:
+        report["gcp_cloud_trace_export"] = {
+            "status": "SKIPPED_DEFAULT_OTLP_ONLY",
+            "detail": (
+                "Skipped by default to prevent duplicate span_id collisions with native OTLP "
+                "(pass --enable-legacy-cloud-trace-v2 to opt in as fallback)."
+            ),
+            "has_roles_cloudtrace_agent": has_trace_agent,
+        }
+    elif report["gcp_telemetry_otlp_export"].get("status") == "SUCCESS":
+        report["gcp_cloud_trace_export"] = {
+            "status": "SKIPPED_OTLP_SUCCEEDED",
+            "detail": "Skipped legacy Cloud Trace v2 fallback because native OTLP export succeeded.",
+            "has_roles_cloudtrace_agent": has_trace_agent,
+        }
+    else:
+        try:
+            from opentelemetry.exporter.cloud_trace import CloudTraceSpanExporter
+
+            exporter = CloudTraceSpanExporter(project_id=PROJECT_ID)
+            export_result = exporter.export(finished_spans)
+            report["gcp_cloud_trace_export"] = {
+                "status": str(export_result),
+                "trace_id": probe_trace_id,
+                "has_roles_cloudtrace_agent": has_trace_agent,
+            }
+        except Exception as exc:
+            report["gcp_cloud_trace_export"] = {
+                "status": "BLOCKED_BY_IAM",
+                "missing_role": "roles/cloudtrace.agent",
+                "trace_id": probe_trace_id,
+                "error": str(exc),
+                "has_roles_cloudtrace_agent": has_trace_agent,
+            }
 
     if not has_telemetry_writer and account:
         report["remediation_commands"].append(

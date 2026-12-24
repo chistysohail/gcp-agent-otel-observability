@@ -5,16 +5,19 @@ rootdir: /home/db/projects/gcp-agent-otel-observability
 configfile: pyproject.toml
 testpaths: tests/python
 plugins: langsmith-0.16.9, anyio-4.16.0
-collecting ... collected 9 items
+collecting ... collected 12 items
 
-tests/python/test_agent_api.py::test_agent_extracts_w3c_traceparent_and_emits_three_genai_child_spans PASSED [ 11%]
-tests/python/test_agent_api.py::test_agent_flags_finops_budget_breached_on_low_budget_cap PASSED [ 22%]
-tests/python/test_finops.py::test_calculate_token_cost_gemini_3_5_flash_lite PASSED [ 33%]
-tests/python/test_finops.py::test_calculate_token_cost_rejects_negative_tokens PASSED [ 44%]
-tests/python/test_finops.py::test_finops_records_otel_histogram_and_counter PASSED [ 55%]
-tests/python/test_finops.py::test_finops_triggers_budget_alert_on_threshold_exceeded PASSED [ 66%]
-tests/python/test_finops.py::test_finops_per_request_cost_and_token_cap_breach_override PASSED [ 77%]
-tests/python/test_otlp_collector.py::test_collector_decodes_protobuf_traces_to_jsonl PASSED [ 88%]
+tests/python/test_agent_api.py::test_agent_extracts_w3c_traceparent_and_emits_three_genai_child_spans PASSED [  8%]
+tests/python/test_agent_api.py::test_agent_flags_finops_budget_breached_on_low_budget_cap PASSED [ 16%]
+tests/python/test_cloud_trace_export.py::test_default_export_uses_native_otlp_only_and_skips_legacy_v2 PASSED [ 25%]
+tests/python/test_cloud_trace_export.py::test_opt_in_legacy_v2_still_skipped_when_otlp_succeeds PASSED [ 33%]
+tests/python/test_cloud_trace_export.py::test_opt_in_legacy_v2_runs_as_fallback_only_when_otlp_fails PASSED [ 41%]
+tests/python/test_finops.py::test_calculate_token_cost_gemini_3_5_flash_lite PASSED [ 50%]
+tests/python/test_finops.py::test_calculate_token_cost_rejects_negative_tokens PASSED [ 58%]
+tests/python/test_finops.py::test_finops_records_otel_histogram_and_counter PASSED [ 66%]
+tests/python/test_finops.py::test_finops_triggers_budget_alert_on_threshold_exceeded PASSED [ 75%]
+tests/python/test_finops.py::test_finops_per_request_cost_and_token_cap_breach_override PASSED [ 83%]
+tests/python/test_otlp_collector.py::test_collector_decodes_protobuf_traces_to_jsonl PASSED [ 91%]
 tests/python/test_slo.py::test_slo_evaluator_tracks_within_and_violation_spans PASSED [100%]
 
-============================== 9 passed in 0.48s ===============================
+============================== 12 passed in 0.70s ==============================
