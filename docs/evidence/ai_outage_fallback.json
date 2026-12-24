@@ -1,0 +1,321 @@
+{
+  "drill_name": "ai_outage_deterministic_fallback_drill",
+  "generated_at_utc": "2026-12-24T02:18:26.763020+00:00",
+  "status": "PASSED",
+  "python_agent_status": "STOPPED (unreachable port 18999)",
+  "dotnet_health": {
+    "status": "healthy",
+    "service": "dotnet-scada-gateway",
+    "runtime": ".NET 10.0.16",
+    "ot_write_policy": "read_only",
+    "gcp_project_id": "project-05778878-b8ca-4804-b1f",
+    "upstream_timeout_ms": 4000,
+    "circuit_breaker_state": "closed"
+  },
+  "http_status": 200,
+  "shared_trace_id": "cbcfa282bb1f30283e4663ebdfd1a9b1",
+  "request_payload": {
+    "asset_id": "PUMP-01",
+    "plant_id": "PLANT-WEST-01",
+    "severity": "CRITICAL",
+    "telemetry_readings": {
+      "bearing_temp_c": 95.2,
+      "vibration_mm_s": 10.6,
+      "suction_pressure_bar": 0.9
+    },
+    "alarm_message": "Bearing temperature HI-HI alarm and cavitation signature on PUMP-01 (AI outage drill)",
+    "conversation_id": "conv-outage-drill-pump01"
+  },
+  "fallback_response": {
+    "trace_id": "cbcfa282bb1f30283e4663ebdfd1a9b1",
+    "gateway_span_id": "ca4103b0eb33ab3a",
+    "asset_id": "PUMP-01",
+    "plant_id": "PLANT-WEST-01",
+    "severity": "CRITICAL",
+    "triage_mode": "deterministic_fallback",
+    "ai_status": "degraded_unavailable",
+    "ot_write_policy": "read_only",
+    "telemetry_readings": {
+      "bearing_temp_c": 95.2,
+      "vibration_mm_s": 10.6,
+      "suction_pressure_bar": 0.9
+    },
+    "circuit_breaker_state": "closed",
+    "gateway_duration_ms": 103.34,
+    "gateway_slo_target_ms": 4000,
+    "gateway_within_slo": true,
+    "deterministic_loto_fallback": {
+      "loto_standard": "OSHA 1910.147",
+      "loto_sop_id": "LOTO-PUMP-01-OSHA-1910.147",
+      "asset_id": "PUMP-01",
+      "triage_priority": "P1-IMMEDIATE",
+      "requires_human_approval": true,
+      "fallback_reason": "upstream_unreachable: Connection refused (127.0.0.1:18999)",
+      "isolation_device_ids": [
+        "MCC-BAY-A-BKR-01",
+        "MOV-CW-101A",
+        "MOV-CW-102A"
+      ],
+      "checklist_steps": [
+        "1. Notify PLANT control room supervisor; maintain strict OT read-only mode (no remote PLC writes).",
+        "2. Electrical Isolation: Open, lock, and tag 480V motor circuit breaker MCC-BAY-A-BKR-01; verify zero voltage (Live-Dead-Live).",
+        "3. Hydraulic Suction Isolation: Close, lock, and tag cooling water suction motor-operated valve MOV-CW-101A.",
+        "4. Hydraulic Discharge Isolation: Close, lock, and tag cooling water discharge motor-operated valve MOV-CW-102A.",
+        "5. Verify zero stored energy (0 bar casing pressure, shaft stationary) before authorizing physical inspection of PUMP-01."
+      ],
+      "ppe_required": [
+        "Arc-flash Class 2",
+        "Safety glasses",
+        "Heat-resistant gloves"
+      ]
+    }
+  },
+  "otel_verification": {
+    "ingest_span_name": "scada.gateway.ingest",
+    "ingest_span_status": {
+      "code": "STATUS_CODE_OK",
+      "message": ""
+    },
+    "ingest_span_triage_mode": "deterministic_fallback",
+    "ingest_span_events": [
+      {
+        "name": "ai.fallback.activated",
+        "time_unix_nano": 1798078705562847000,
+        "attributes": {
+          "triage.mode": "deterministic_fallback",
+          "ai.status": "degraded_unavailable",
+          "fallback.reason": "upstream_unreachable: Connection refused (127.0.0.1:18999)",
+          "circuit_breaker.state": "closed",
+          "loto.standard": "OSHA 1910.147",
+          "loto.sop_id": "LOTO-PUMP-01-OSHA-1910.147"
+        }
+      }
+    ],
+    "downstream_http_span_name": "POST",
+    "downstream_http_span_status": {
+      "code": "STATUS_CODE_ERROR",
+      "message": ""
+    },
+    "downstream_http_span_events": [
+      {
+        "name": "exception",
+        "time_unix_nano": 1798078705546824500,
+        "attributes": {
+          "exception.message": "Connection refused (127.0.0.1:18999)",
+          "exception.stacktrace": "System.Net.Http.HttpRequestException: Connection refused (127.0.0.1:18999)\n ---> System.Net.Sockets.SocketException (111): Connection refused\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.ThrowException(SocketError error, CancellationToken cancellationToken)\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.System.Threading.Tasks.Sources.IValueTaskSource.GetResult(Int16 token)\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   --- End of inner exception stack trace ---\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.ConnectAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.CreateHttp11ConnectionAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.InjectNewHttp11ConnectionAsync(QueueItem queueItem)\n   at System.Threading.Tasks.TaskCompletionSourceWithCancellation`1.WaitWithCancellationAsync(CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionWaiter`1.WaitForConnectionWithTelemetryAsync(HttpRequestMessage request, HttpConnectionPool pool, Boolean async, CancellationToken requestCancellationToken)\n   at System.Net.Http.HttpConnectionPool.SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, Boolean async, Boolean doRequestAuth, CancellationToken cancellationToken)\n   at System.Net.Http.Metrics.MetricsHandler.SendAsyncWithMetrics(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.DiagnosticsHandler.SendAsyncCore(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)",
+          "exception.type": "System.Net.Http.HttpRequestException"
+        }
+      },
+      {
+        "name": "exception",
+        "time_unix_nano": 1798078705547908900,
+        "attributes": {
+          "exception.message": "Connection refused (127.0.0.1:18999)",
+          "exception.stacktrace": "System.Net.Http.HttpRequestException: Connection refused (127.0.0.1:18999)\n ---> System.Net.Sockets.SocketException (111): Connection refused\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.ThrowException(SocketError error, CancellationToken cancellationToken)\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.System.Threading.Tasks.Sources.IValueTaskSource.GetResult(Int16 token)\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   --- End of inner exception stack trace ---\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.ConnectAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.CreateHttp11ConnectionAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.InjectNewHttp11ConnectionAsync(QueueItem queueItem)\n   at System.Threading.Tasks.TaskCompletionSourceWithCancellation`1.WaitWithCancellationAsync(CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionWaiter`1.WaitForConnectionWithTelemetryAsync(HttpRequestMessage request, HttpConnectionPool pool, Boolean async, CancellationToken requestCancellationToken)\n   at System.Net.Http.HttpConnectionPool.SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, Boolean async, Boolean doRequestAuth, CancellationToken cancellationToken)\n   at System.Net.Http.Metrics.MetricsHandler.SendAsyncWithMetrics(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.DiagnosticsHandler.SendAsyncCore(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)",
+          "exception.type": "System.Net.Http.HttpRequestException"
+        }
+      }
+    ],
+    "fallback_metric_recorded": true,
+    "otlp_metrics_captured": [
+      "aspnetcore.memory_pool.allocated",
+      "aspnetcore.memory_pool.pooled",
+      "aspnetcore.memory_pool.rented",
+      "aspnetcore.routing.match_attempts",
+      "http.client.active_requests",
+      "http.client.open_connections",
+      "http.client.request.duration",
+      "http.client.request.time_in_queue",
+      "http.server.active_requests",
+      "http.server.request.duration",
+      "kestrel.active_connections",
+      "kestrel.connection.duration",
+      "kestrel.queued_connections",
+      "scada.alarms.received",
+      "scada.gateway.duration_ms",
+      "scada.gateway.fallback_total"
+    ],
+    "trace_spans": [
+      {
+        "signal": "trace",
+        "service_name": "dotnet-scada-gateway",
+        "scope_name": "Microsoft.AspNetCore",
+        "name": "POST /api/v1/alarms/triage",
+        "trace_id": "cbcfa282bb1f30283e4663ebdfd1a9b1",
+        "span_id": "6f827ef082fe858f",
+        "parent_span_id": null,
+        "start_time_unix_nano": 1798078705428799000,
+        "end_time_unix_nano": 1798078705597490000,
+        "duration_ms": 168.691,
+        "status": {
+          "code": "STATUS_CODE_UNSET",
+          "message": ""
+        },
+        "events": [],
+        "attributes": {
+          "http.request.method": "POST",
+          "server.address": "127.0.0.1",
+          "server.port": 5182,
+          "user_agent.original": "python-httpx/0.29.0",
+          "url.scheme": "http",
+          "url.path": "/api/v1/alarms/triage",
+          "network.protocol.version": "1.1",
+          "http.route": "/api/v1/alarms/triage",
+          "http.response.status_code": 200
+        },
+        "resource_attributes": {
+          "cloud.provider": "gcp",
+          "cloud.account.id": "project-05778878-b8ca-4804-b1f",
+          "ot.write_policy": "read_only",
+          "service.name": "dotnet-scada-gateway",
+          "service.version": "1.0.0",
+          "service.instance.id": "39570247-96fd-41ae-8902-c9b86b9883a8",
+          "telemetry.sdk.name": "opentelemetry",
+          "telemetry.sdk.language": "dotnet",
+          "telemetry.sdk.version": "1.22.0"
+        }
+      },
+      {
+        "signal": "trace",
+        "service_name": "dotnet-scada-gateway",
+        "scope_name": "System.Net.Http",
+        "name": "POST",
+        "trace_id": "cbcfa282bb1f30283e4663ebdfd1a9b1",
+        "span_id": "8e73f3dea1efb797",
+        "parent_span_id": "ca4103b0eb33ab3a",
+        "start_time_unix_nano": 1798078705492784800,
+        "end_time_unix_nano": 1798078705547908900,
+        "duration_ms": 55.124,
+        "status": {
+          "code": "STATUS_CODE_ERROR",
+          "message": ""
+        },
+        "events": [
+          {
+            "name": "exception",
+            "time_unix_nano": 1798078705546824500,
+            "attributes": {
+              "exception.message": "Connection refused (127.0.0.1:18999)",
+              "exception.stacktrace": "System.Net.Http.HttpRequestException: Connection refused (127.0.0.1:18999)\n ---> System.Net.Sockets.SocketException (111): Connection refused\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.ThrowException(SocketError error, CancellationToken cancellationToken)\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.System.Threading.Tasks.Sources.IValueTaskSource.GetResult(Int16 token)\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   --- End of inner exception stack trace ---\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.ConnectAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.CreateHttp11ConnectionAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.InjectNewHttp11ConnectionAsync(QueueItem queueItem)\n   at System.Threading.Tasks.TaskCompletionSourceWithCancellation`1.WaitWithCancellationAsync(CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionWaiter`1.WaitForConnectionWithTelemetryAsync(HttpRequestMessage request, HttpConnectionPool pool, Boolean async, CancellationToken requestCancellationToken)\n   at System.Net.Http.HttpConnectionPool.SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, Boolean async, Boolean doRequestAuth, CancellationToken cancellationToken)\n   at System.Net.Http.Metrics.MetricsHandler.SendAsyncWithMetrics(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.DiagnosticsHandler.SendAsyncCore(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)",
+              "exception.type": "System.Net.Http.HttpRequestException"
+            }
+          },
+          {
+            "name": "exception",
+            "time_unix_nano": 1798078705547908900,
+            "attributes": {
+              "exception.message": "Connection refused (127.0.0.1:18999)",
+              "exception.stacktrace": "System.Net.Http.HttpRequestException: Connection refused (127.0.0.1:18999)\n ---> System.Net.Sockets.SocketException (111): Connection refused\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.ThrowException(SocketError error, CancellationToken cancellationToken)\n   at System.Net.Sockets.Socket.AwaitableSocketAsyncEventArgs.System.Threading.Tasks.Sources.IValueTaskSource.GetResult(Int16 token)\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   --- End of inner exception stack trace ---\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.ConnectAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.CreateHttp11ConnectionAsync(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionPool.InjectNewHttp11ConnectionAsync(QueueItem queueItem)\n   at System.Threading.Tasks.TaskCompletionSourceWithCancellation`1.WaitWithCancellationAsync(CancellationToken cancellationToken)\n   at System.Net.Http.HttpConnectionWaiter`1.WaitForConnectionWithTelemetryAsync(HttpRequestMessage request, HttpConnectionPool pool, Boolean async, CancellationToken requestCancellationToken)\n   at System.Net.Http.HttpConnectionPool.SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, Boolean async, Boolean doRequestAuth, CancellationToken cancellationToken)\n   at System.Net.Http.Metrics.MetricsHandler.SendAsyncWithMetrics(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)\n   at System.Net.Http.DiagnosticsHandler.SendAsyncCore(HttpRequestMessage request, Boolean async, CancellationToken cancellationToken)",
+              "exception.type": "System.Net.Http.HttpRequestException"
+            }
+          }
+        ],
+        "attributes": {
+          "http.request.method": "POST",
+          "server.address": "127.0.0.1",
+          "server.port": 18999,
+          "url.full": "http://127.0.0.1:18999/agent/triage",
+          "error.type": "connection_error"
+        },
+        "resource_attributes": {
+          "cloud.provider": "gcp",
+          "cloud.account.id": "project-05778878-b8ca-4804-b1f",
+          "ot.write_policy": "read_only",
+          "service.name": "dotnet-scada-gateway",
+          "service.version": "1.0.0",
+          "service.instance.id": "39570247-96fd-41ae-8902-c9b86b9883a8",
+          "telemetry.sdk.name": "opentelemetry",
+          "telemetry.sdk.language": "dotnet",
+          "telemetry.sdk.version": "1.22.0"
+        }
+      },
+      {
+        "signal": "trace",
+        "service_name": "dotnet-scada-gateway",
+        "scope_name": "Scada.Gateway",
+        "name": "scada.gateway.ingest",
+        "trace_id": "cbcfa282bb1f30283e4663ebdfd1a9b1",
+        "span_id": "ca4103b0eb33ab3a",
+        "parent_span_id": "6f827ef082fe858f",
+        "start_time_unix_nano": 1798078705458646500,
+        "end_time_unix_nano": 1798078705573553700,
+        "duration_ms": 114.907,
+        "status": {
+          "code": "STATUS_CODE_OK",
+          "message": ""
+        },
+        "events": [
+          {
+            "name": "ai.fallback.activated",
+            "time_unix_nano": 1798078705562847000,
+            "attributes": {
+              "triage.mode": "deterministic_fallback",
+              "ai.status": "degraded_unavailable",
+              "fallback.reason": "upstream_unreachable: Connection refused (127.0.0.1:18999)",
+              "circuit_breaker.state": "closed",
+              "loto.standard": "OSHA 1910.147",
+              "loto.sop_id": "LOTO-PUMP-01-OSHA-1910.147"
+            }
+          }
+        ],
+        "attributes": {
+          "scada.asset_id": "PUMP-01",
+          "scada.plant_id": "PLANT-WEST-01",
+          "scada.alarm_severity": "CRITICAL",
+          "ot.write_policy": "read_only",
+          "scada.telemetry.reading_count": 3,
+          "gateway.upstream_timeout_ms": 4000,
+          "triage.mode": "deterministic_fallback",
+          "ai.status": "degraded_unavailable",
+          "circuit_breaker.state": "closed",
+          "scada.loto.sop_id": "LOTO-PUMP-01-OSHA-1910.147",
+          "scada.gateway.duration_ms": 103.34,
+          "slo.target_ms": 4000.0,
+          "slo.within_target": true
+        },
+        "resource_attributes": {
+          "cloud.provider": "gcp",
+          "cloud.account.id": "project-05778878-b8ca-4804-b1f",
+          "ot.write_policy": "read_only",
+          "service.name": "dotnet-scada-gateway",
+          "service.version": "1.0.0",
+          "service.instance.id": "39570247-96fd-41ae-8902-c9b86b9883a8",
+          "telemetry.sdk.name": "opentelemetry",
+          "telemetry.sdk.language": "dotnet",
+          "telemetry.sdk.version": "1.22.0"
+        }
+      }
+    ]
+  },
+  "gcp_structured_logs": [
+    {
+      "timestamp": "2026-12-24T02:18:25.4599463+00:00",
+      "severity": "INFO",
+      "message": "Ingested SCADA alarm for asset PUMP-01 at PLANT-WEST-01; forwarding to Python AI agent",
+      "service": "dotnet-scada-gateway",
+      "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/cbcfa282bb1f30283e4663ebdfd1a9b1",
+      "logging.googleapis.com/spanId": "ca4103b0eb33ab3a",
+      "logging.googleapis.com/trace_sampled": true,
+      "scada.asset_id": "PUMP-01",
+      "scada.plant_id": "PLANT-WEST-01",
+      "scada.alarm_severity": "CRITICAL",
+      "ot.write_policy": "read_only"
+    },
+    {
+      "timestamp": "2026-12-24T02:18:25.5632345+00:00",
+      "severity": "WARNING",
+      "message": "AI triage unavailable (upstream_unreachable: Connection refused (127.0.0.1:18999)); activated deterministic OSHA 1910.147 fallback for PUMP-01 in 103.34ms",
+      "service": "dotnet-scada-gateway",
+      "logging.googleapis.com/trace": "projects/project-05778878-b8ca-4804-b1f/traces/cbcfa282bb1f30283e4663ebdfd1a9b1",
+      "logging.googleapis.com/spanId": "ca4103b0eb33ab3a",
+      "logging.googleapis.com/trace_sampled": true,
+      "scada.asset_id": "PUMP-01",
+      "scada.plant_id": "PLANT-WEST-01",
+      "triage.mode": "deterministic_fallback",
+      "ai.status": "degraded_unavailable",
+      "circuit_breaker.state": "closed",
+      "loto.sop_id": "LOTO-PUMP-01-OSHA-1910.147",
+      "gateway_duration_ms": 103.34
+    }
+  ]
+}

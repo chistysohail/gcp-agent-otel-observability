@@ -1,0 +1,56 @@
+{
+  "generated_at_utc": "2026-12-24T02:19:40.051063+00:00",
+  "project_id": "project-05778878-b8ca-4804-b1f",
+  "mode": "live",
+  "asset_id": "PUMP-01",
+  "model": "gemini-3.5-flash-lite",
+  "shared_trace_id": "472e070a069eb092d1ff4540d40b037a",
+  "cloud_trace_explorer_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=472e070a069eb092d1ff4540d40b037a",
+  "span_count_exported": 11,
+  "services_in_trace": [
+    "dotnet-scada-gateway",
+    "python-scada-ai-agent"
+  ],
+  "gateway_duration_ms": 2820.37,
+  "finops": {
+    "model": "gemini-3.5-flash-lite",
+    "input_tokens": 698,
+    "output_tokens": 190,
+    "total_tokens": 888,
+    "input_cost_usd": 6.98e-05,
+    "output_cost_usd": 7.6e-05,
+    "total_cost_usd": 0.0001458,
+    "budget_cap_usd": 0.05,
+    "budget_cap_tokens": 10000,
+    "budget_breached": false,
+    "budget_alert": false,
+    "budget_breach_reason": null
+  },
+  "gcp_live_export": {
+    "project_id": "project-05778878-b8ca-4804-b1f",
+    "trace_id": "472e070a069eb092d1ff4540d40b037a",
+    "cloud_console_trace_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=472e070a069eb092d1ff4540d40b037a",
+    "telemetry_otlp_api": {
+      "endpoint": "https://telemetry.googleapis.com/v1/traces",
+      "status": "SUCCESS",
+      "http_status": 200,
+      "spans_sent": 11,
+      "detail": "Exported OTLP traces to Google Cloud Telemetry API"
+    },
+    "cloud_trace_v2_api": {
+      "endpoint": "https://cloudtrace.googleapis.com/v2/projects/project-05778878-b8ca-4804-b1f/traces:batchWrite",
+      "status": "SUCCESS",
+      "http_status": 200,
+      "spans_sent": 11,
+      "detail": "Exported spans to Cloud Trace v2 API"
+    },
+    "cloud_logging_api": {
+      "endpoint": "https://logging.googleapis.com/v2/entries:write",
+      "status": "SUCCESS",
+      "http_status": 200,
+      "detail": "Wrote trace-correlated structured log to Cloud Logging"
+    },
+    "live_trace_export_succeeded": true,
+    "live_logging_export_succeeded": true
+  }
+}

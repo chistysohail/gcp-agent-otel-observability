@@ -1,69 +1,104 @@
 # GCP Polyglot Agent Observability: .NET 10 SCADA Gateway + Python Gemini AI Agent + OpenTelemetry
 
-A production-oriented reference architecture demonstrating **polyglot OpenTelemetry distributed tracing**, **per-span latency SLOs**, **Token FinOps cost attribution**, and **Google Cloud Observability** across a `.NET 10` SCADA Telemetry Gateway and a `Python` FastAPI + Gemini (`gemini-3.5-flash-lite`) AI Triage Agent.
+[![Polyglot OTel CI Gate](https://github.com/chistysohail/gcp-agent-otel-observability/actions/workflows/ci.yml/badge.svg)](https://github.com/chistysohail/gcp-agent-otel-observability/actions/workflows/ci.yml)
+
+A production-oriented reference architecture demonstrating **polyglot OpenTelemetry distributed tracing**, **AI-outage circuit-breaker resilience with deterministic OSHA 1910.147 Lockout/Tagout fallback**, **per-span latency SLOs (`p95 <= 4000ms`)**, **Token FinOps cost attribution**, and **live Google Cloud Observability** (Cloud Trace, Cloud Logging, Cloud Monitoring) across a `.NET 10` SCADA Telemetry Gateway and a `Python 3.12` FastAPI + Gemini (`gemini-3.5-flash-lite`) AI Triage Agent.
+
+---
+
+## Plain-English Mental Model: FedEx Barcode + Taxi Meter + Airplane Fail-Safe
+
+If you want to explain this architecture in 60 seconds to an engineering leader or recruiter:
+
+1. **The FedEx Tracking Barcode (`W3C traceparent` & Shared `trace_id`)**:
+   Every SCADA alarm gets a single 32-character barcode (`trace_id`) stamped at the `.NET 10` plant gateway. When `.NET 10` hands the alarm over HTTP to the `Python` AI agent via the standard W3C `traceparent` header, every downstream step—telemetry lookup, LOTO SOP lookup, and the live Gemini LLM call—scans the *same* barcode. One trace ID opens a unified 11-span waterfall in Google Cloud Trace across both runtimes.
+2. **Stopwatches Inside Each Handoff (Per-Span Latency SLOs)**:
+   Instead of one vague "total response time", every span runs its own stopwatch (`scada.gateway.ingest`, `invoke_agent`, `execute_tool`, `generate_content`). Operators immediately see whether a `p95` spike came from an OT historian lookup (`0.1ms`) or LLM inference (`1.0s–2.8s`) and track remaining error budget against the `p95 <= 4000ms` SLO.
+3. **The Taxi Fare Meter (Token FinOps Metering & Budget Guardrails)**:
+   Every Gemini call meters exact prompt and completion tokens (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`) and converts them into real-time USD spend (`finops.token_cost_usd`) tagged by `scada.plant_id` and `scada.asset_id`. If a runaway prompt or tight per-request cap (`max_cost_usd`) is crossed, `finops.budget_breached=true` fires immediately in spans, metrics, and logs.
+4. **The Airplane Fail-Safe (Why `.NET 10` Deterministic Fallback Prevents an "AI Ground Stop")**:
+   Industrial plants cannot stop triaging critical pump cavitation or compressor overpressure alarms because an LLM API timed out or returned HTTP 503. Like an aircraft's mechanical backup instruments, the `.NET 10` gateway enforces a configurable `4000ms` upstream timeout and circuit breaker. If Python/Gemini is unreachable, times out, or throws `5xx`, `.NET 10` **never returns HTTP 500**—it instantaneously serves **HTTP 200** with `triage_mode: "deterministic_fallback"`, `ai_status: "degraded_unavailable"`, `ot_write_policy: "read_only"`, the original telemetry readings, and an audited local **OSHA 1910.147** Lockout/Tagout checklist (`MCC-BAY-A-BKR-01`, `MOV-CW-101A`, `MOV-CW-102A` for `PUMP-01`; `MCC-BAY-C-BKR-03`, `MOV-IA-301`, `PSV-301` for `COMPRESSOR-03`), while recording the `ai.fallback.activated` span event and incrementing `scada.gateway.fallback_total`.
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client["SCADA HMI / Alarm Producer"] -->|"POST /api/v1/alarms/triage"| GW
+    Alarm["SCADA Alarm<br/>(PUMP-01 / COMPRESSOR-03)"] -->|"POST /api/v1/alarms/triage"| GW
 
     subgraph DotNet["Service A: .NET 10 SCADA Gateway (net10.0)"]
-        GW["ASP.NET Core Minimal API\nSpan: scada.gateway.ingest\nPolicy: ot.write_policy=read_only"]
-        GW_M["Meter: Scada.Gateway\n- scada.alarms.received\n- scada.gateway.duration_ms\n- scada.gateway.slo_violations"]
-        GW_L["GCP Structured JSON Logger\nlogging.googleapis.com/trace\nlogging.googleapis.com/spanId"]
+        GW["ASP.NET Core Minimal API<br/>Span: scada.gateway.ingest<br/>ot.write_policy=read_only"]
+        CB["4000ms Timeout +<br/>Circuit Breaker"]
+        FB["Deterministic OSHA 1910.147<br/>LOTO Fallback (HTTP 200)<br/>Event: ai.fallback.activated<br/>Counter: scada.gateway.fallback_total"]
+        GW --> CB
+        CB -->|"Timeout / Refused / 5xx"| FB
     end
 
-    GW -->|"HTTP POST /agent/triage\nW3C traceparent header"| API
+    CB -->|"W3C traceparent<br/>POST /agent/triage"| API
 
-    subgraph Python["Service B: Python AI Triage & FinOps Agent"]
-        API["FastAPI + W3C Extract\nShared trace_id"]
-        IA["Span (a): invoke_agent\ngen_ai.agent.name=scada-triage-agent"]
-        T1["Span (b1): execute_tool\nscada.fetch_telemetry"]
-        T2["Span (b2): execute_tool\nscada.lookup_loto_sop"]
-        GC["Span (c): generate_content\ngcp.gemini / gemini-3.5-flash-lite"]
-        FIN["finops.py + slo.py\n- gen_ai.client.token.usage\n- finops.token_cost_usd\n- slo.span.latency_ms"]
+    subgraph Python["Service B: Python 3.12 AI Triage Agent"]
+        API["FastAPI + W3C Extract"]
+        IA["Span: invoke_agent<br/>scada-triage-agent"]
+        T1["Span: execute_tool<br/>scada.fetch_telemetry"]
+        T2["Span: execute_tool<br/>scada.lookup_loto_sop"]
+        GC["Span: generate_content<br/>gcp.gemini / gemini-3.5-flash-lite"]
         API --> IA
         IA --> T1
         IA --> T2
         IA --> GC
-        GC --> FIN
     end
 
-    GC -->|"AGENT_MODE=live"| Gemini["Google Gemini API\ngemini-3.5-flash-lite"]
+    GC -->|"AGENT_MODE=live"| Gemini["Google Gemini API<br/>gemini-3.5-flash-lite"]
 
-    DotNet -->|"OTLP/HTTP Protobuf\n/v1/traces & /v1/metrics"| OTLP["Local OTLP JSONL Collector (:4318)\nor Google Cloud Telemetry API"]
-    Python -->|"OTLP/HTTP Protobuf\n+ CloudTraceSpanExporter fallback"| OTLP
+    subgraph Engine["FinOps & SLO Engine"]
+        FIN["finops.py<br/>gen_ai.client.token.usage<br/>finops.token_cost_usd<br/>finops.budget_breached"]
+        SLO["slo.py<br/>p95 <= 4000ms<br/>slo.span.latency_ms<br/>slo.span.violations"]
+    end
 
-    OTLP -->|"roles/telemetry.writer\nroles/cloudtrace.agent"| GCP["Google Cloud Observability\nCloud Trace • Cloud Logging • Cloud Monitoring"]
+    IA --> Engine
+    GC --> Engine
+
+    DotNet -->|"OTLP/HTTP Protobuf +<br/>GCP Structured JSON Logs"| GCP
+    Python -->|"OTLP/HTTP Protobuf +<br/>CloudTraceSpanExporter"| GCP
+    Engine --> GCP
+
+    GCP["Google Cloud Observability<br/>Cloud Trace • Cloud Logging • Cloud Monitoring<br/>Project: project-05778878-b8ca-4804-b1f"]
 ```
 
-## Key Capabilities
+---
 
-- **Polyglot W3C Trace Continuity**: Automatic W3C `traceparent` header injection from `.NET 10` (`OpenTelemetry.Instrumentation.Http`) into `Python` (`FastAPIInstrumentor` + `opentelemetry.propagate.extract`), producing a single end-to-end `trace_id` across both runtimes.
-- **OpenTelemetry GenAI Semantic Conventions**:
-  - `scada.gateway.ingest` (`.NET 10`): `scada.asset_id`, `scada.plant_id`, `scada.alarm_severity`, `ot.write_policy=read_only`.
-  - `invoke_agent` (`Python`): `gen_ai.operation.name=invoke_agent`, `gen_ai.agent.name=scada-triage-agent`, `gen_ai.conversation.id`.
-  - `execute_tool` (`Python`): `scada.fetch_telemetry` & `scada.lookup_loto_sop` with `gen_ai.tool.name`, `gen_ai.tool.call.id`, `ot.write_policy=read_only`.
-  - `generate_content` (`Python`): `gen_ai.operation.name=generate_content`, `gen_ai.provider.name=gcp.gemini`, `gen_ai.request.model=gemini-3.5-flash-lite`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.response.finish_reasons`.
-- **Token FinOps (`src/python-ai-agent/finops.py`)**: Real-time USD spend calculation from Gemini token counts, OTel histogram `gen_ai.client.token.usage`, OTel counters `finops.token_cost_usd` & `finops.budget_breaches`, and per-request/session budget cap flagging (`finops.budget_breached`).
-- **Span Latency SLOs (`src/python-ai-agent/slo.py`)**: Configurable latency SLO (`p95 <= 4000ms` via `SLO_P95_TARGET_MS`), per-span `p50`/`p95`/`p99` & 99% error budget tracking, plus OTel metrics `slo.span.latency_ms` & `slo.span.violations`.
-- **GCP Log-Trace Correlation**: Structured JSON logs in both `.NET 10` and `Python` carrying `logging.googleapis.com/trace` and `logging.googleapis.com/spanId`.
-- **Deterministic CI (`AGENT_MODE=mock`) & Live Verification (`AGENT_MODE=live`)**: Offline mock mode for repeatable CI plus live `gemini-3.5-flash-lite` integration via local `.env`.
+## Verified Test, Trace, FinOps & AI-Outage Evidence
+
+Every metric below is backed by real command output and OTLP recordings committed under [`docs/evidence/`](docs/evidence/):
+
+| Verification Gate | Result | Exact Verified Metrics & Evidence File |
+| :--- | :---: | :--- |
+| **.NET 10 xUnit Integration Tests** | **PASS** | `5 passed, 0 failed` (`.NET 10.0.16`, SDK `10.0.116`): health/timeout/CB config, invalid payload `400`, W3C `traceparent` + custom span + GCP JSON log correlation, AI-outage HTTP 200 deterministic OSHA 1910.147 fallback (`PUMP-01` & `COMPRESSOR-03`), and `503`/timeout circuit-breaker trip — [`xunit_tests.log`](docs/evidence/xunit_tests.log) |
+| **Python `pytest` Suite** | **PASS** | `9 passed, 0 failed` in `0.48s` (`Python 3.12.3`): W3C extract, 3 GenAI child spans, Token FinOps pricing/histograms/budget alerts, OTLP protobuf decoding, and span latency SLO math — [`pytest.log`](docs/evidence/pytest.log) |
+| **Live Cloud Trace Export (GCP)** | **PASS** | Live `.NET 10 -> Python -> gemini-3.5-flash-lite` **11-span** polyglot trace `472e070a069eb092d1ff4540d40b037a` exported with **HTTP 200** to `telemetry.googleapis.com/v1/traces`, `cloudtrace.googleapis.com/v2/...:batchWrite`, and `logging.googleapis.com/v2/entries:write` (`2820.37ms <= 4000ms` SLO; `698` in + `190` out = `888` tokens; `$0.0001458`). [Open in Cloud Trace Explorer](https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=472e070a069eb092d1ff4540d40b037a) — [`cloud_trace_export.log`](docs/evidence/cloud_trace_export.log) |
+| **Live 3-Alarm Polyglot FinOps & SLO Run** | **PASS** | `3/3` alarms matched `trace_id` across `.NET 10` & `Python` (`11` spans each; primary `dd47797ea779f13e75f39acd8200a483`). Live `gemini-3.5-flash-lite` total: `1,958` input + `458` output = `2,416` tokens = `$0.000379` USD (`$0.0001327` per `PUMP-01`/`COMPRESSOR-03` call; `$0.0001136` on `TURBINE-01` low-budget test triggering `finops.budget_breached=true`). Gateway `p50=1102.49ms`, `p95=3952.322ms <= 4000ms` SLO met — [`trace_finops_report.json`](docs/evidence/trace_finops_report.json), [`spans_sample.jsonl`](docs/evidence/spans_sample.jsonl) |
+| **AI-Outage Deterministic Fallback Drill** | **PASS** | Python agent completely stopped (`Connection refused`). `.NET 10` returned **HTTP 200** in `103.34ms` (`trace_id: cbcfa282bb1f30283e4663ebdfd1a9b1`, `triage_mode: deterministic_fallback`, `ai_status: degraded_unavailable`, `ot_write_policy: read_only`) with preserved telemetry and exact `PUMP-01` OSHA 1910.147 IDs (`MCC-BAY-A-BKR-01`, `MOV-CW-101A`, `MOV-CW-102A`). `scada.gateway.ingest` recorded `STATUS_CODE_OK` + event `ai.fallback.activated`; downstream HTTP span recorded `STATUS_CODE_ERROR`; `scada.gateway.fallback_total` incremented — [`ai_outage_fallback.json`](docs/evidence/ai_outage_fallback.json) |
+| **Terraform IaC Validation & Teardown** | **PASS** | `terraform init -backend=false && terraform validate` -> `Success! The configuration is valid.` (`hashicorp/google v6.50.0`). Zero billable compute/DB resources provisioned (`$0.00` idle cost) — [`terraform_validate.log`](docs/evidence/terraform_validate.log), [`teardown.log`](docs/evidence/teardown.log) |
+
+---
 
 ## Repository Layout
 
 ```text
+├── .github/workflows/
+│   └── ci.yml                  # Polyglot CI gate (.NET 10 + Python 3.12 + Mock E2E + Outage Drill + Terraform)
 ├── src/
-│   ├── dotnet-scada-gateway/   # .NET 10 ASP.NET Core Minimal API + OTel + GCP JSON logger
-│   └── python-ai-agent/        # FastAPI + Gemini + GenAI spans + finops.py + slo.py
+│   ├── dotnet-scada-gateway/   # .NET 10 Minimal API + Circuit Breaker + OSHA 1910.147 Fallback + OTel + GCP JSON logger
+│   └── python-ai-agent/        # FastAPI + Gemini + GenAI semantic spans + finops.py + slo.py
 ├── tests/
-│   ├── ScadaGateway.Tests/     # xUnit integration tests (.NET 10)
+│   ├── ScadaGateway.Tests/     # xUnit integration & AI-outage resilience tests (.NET 10)
 │   └── python/                 # pytest unit & API tests (Python)
 ├── scripts/
-│   ├── otlp_jsonl_collector.py # Local OTLP/HTTP protobuf+JSON receiver -> JSONL
-│   ├── verify_e2e.py           # Full polyglot E2E verifier (mock & live, 3 alarms, GCP export check)
-│   └── check_gcp_observability.py # GCP API, ADC, IAM & export probe
+│   ├── otlp_jsonl_collector.py # Local OTLP/HTTP protobuf+JSON receiver -> JSONL (spans, events, status, metrics)
+│   ├── verify_e2e.py           # Full polyglot E2E verifier (mock & live, FinOps, SLO, GCP Cloud Trace export)
+│   ├── run_outage_drill.py     # Standalone .NET 10 AI-outage fallback drill verifier
+│   └── check_gcp_observability.py # GCP API, ADC, IAM & export readiness probe
 ├── deploy/
 │   ├── otel-collector-config.yaml # OTLP -> Google Cloud Telemetry API (googleclientauth)
 │   ├── Dockerfile.dotnet       # Multi-stage .NET 10 SCADA Gateway container (non-root)
@@ -71,18 +106,22 @@ flowchart LR
 │   └── cloudrun/               # Cloud Run v2 Knative YAML templates (maxScale=2, not deployed)
 ├── infra/terraform/            # Observability IAM, log-based metrics, SLO alert policy, Cloud Run v2 templates
 └── docs/
-    ├── INTERVIEW_NOTES.md      # Trade-offs, security/IAM, OT guardrails, failure handling
-    └── evidence/               # Real test logs, trace_finops_report.json, spans_sample.jsonl
+    ├── INTERVIEW_NOTES.md      # Trade-offs, security/IAM, OT guardrails, circuit-breaker failure handling
+    └── evidence/               # Real test logs, Cloud Trace export proof, outage drill JSON, spans JSONL
 ```
 
-## Setup & Local Execution
+---
 
-### 1. Prerequisites
-- `.NET 10 SDK` (`dotnet --version` -> `10.0.x`)
-- `Python 3.12+` with virtual environment (`source ~/venv/bin/activate`)
-- Copy `.env.example` to `.env` (gitignored, `chmod 600 .env`) and set `GOOGLE_API_KEY` for live mode.
+## Local Run, Outage Drill & Cost-Cleanup Commands
+
+### 1. Prerequisites & Environment Setup
 
 ```bash
+# Requires .NET 10 SDK (dotnet --version -> 10.0.x) and Python 3.12+
+source ~/venv/bin/activate
+pip install -r requirements.txt
+
+# Optional: configure GOOGLE_API_KEY in gitignored .env for live Gemini calls
 cp .env.example .env
 chmod 600 .env
 ```
@@ -90,75 +129,62 @@ chmod 600 .env
 ### 2. Run Unit & Integration Tests
 
 ```bash
-# .NET 10 xUnit tests
+# .NET 10 build & xUnit integration + resilience tests
+dotnet build src/dotnet-scada-gateway/ScadaGateway.csproj
 dotnet test tests/ScadaGateway.Tests/ScadaGateway.Tests.csproj --verbosity normal
 
 # Python pytest suite
 source ~/venv/bin/activate
-pytest
+pytest -v
 ```
 
-### 3. Run Polyglot End-to-End Verification (OTLP JSONL Collector + .NET 10 + Python)
+### 3. Run Polyglot E2E Verification (Offline Mock CI & Live Gemini + Cloud Trace)
 
 ```bash
 source ~/venv/bin/activate
 
-# Deterministic offline CI mode
-python scripts/verify_e2e.py --mode mock \
+# Zero-secret deterministic mock mode (identical to GitHub Actions CI gate)
+AGENT_MODE=mock python scripts/verify_e2e.py --mode mock --skip-gcp-export \
+  --dotnet-port 5180 --python-port 8001 --slo-p95-ms 4000.0 \
   --spans-jsonl docs/evidence/otel_spans_mock.jsonl \
   --metrics-jsonl docs/evidence/otel_metrics_mock.jsonl
 
-# Live Gemini (gemini-3.5-flash-lite) mode (3 SCADA alarms + GCP export probe)
+# Live Gemini (gemini-3.5-flash-lite) + Google Cloud Trace/Logging export
 python scripts/verify_e2e.py --mode live \
-  --dotnet-port 5080 --python-port 8001 --slo-p95-ms 4000.0 \
+  --dotnet-port 5180 --python-port 8001 --slo-p95-ms 4000.0 \
   --spans-jsonl docs/evidence/spans_sample.jsonl \
   --metrics-jsonl docs/evidence/otel_metrics_live.jsonl \
   --report-json docs/evidence/trace_finops_report.json
 ```
 
-### 4. Check Google Cloud Observability Readiness (`project-05778878-b8ca-4804-b1f`)
+### 4. Run the AI-Outage Deterministic Fallback Drill
+
+Starts **only** the local OTLP collector and `.NET 10` SCADA Gateway (with Python intentionally stopped), sends a `CRITICAL` `PUMP-01` alarm, and verifies HTTP 200 deterministic OSHA 1910.147 fallback + `ai.fallback.activated` span event + `scada.gateway.fallback_total` metric:
+
+```bash
+source ~/venv/bin/activate
+python scripts/run_outage_drill.py --output docs/evidence/ai_outage_fallback.json
+```
+
+### 5. Check Google Cloud Observability Readiness (`project-05778878-b8ca-4804-b1f`)
 
 ```bash
 source ~/venv/bin/activate
 python scripts/check_gcp_observability.py
 ```
 
-If live GCP trace export reports `403 PERMISSION_DENIED` (`telemetry.traces.write` / `cloudtrace.traces.patch`), grant the required writer roles to the active service account:
+Required least-privilege writer roles for live GCP export: `roles/telemetry.writer`, `roles/cloudtrace.agent`, and `roles/logging.logWriter`.
+
+### 6. Terraform Validation & Cost-Cleanup Guardrails
+
+By default, `deploy_cloud_run = false` so zero billable GCP compute or database resources are provisioned. When Cloud Run templates are optionally enabled, scaling is hard-capped at `max_instance_count = 2` (`min_instance_count = 0`).
 
 ```bash
-gcloud projects add-iam-policy-binding project-05778878-b8ca-4804-b1f \
-  --member='serviceAccount:ai-agent-deployer@project-05778878-b8ca-4804-b1f.iam.gserviceaccount.com' \
-  --role='roles/telemetry.writer'
-
-gcloud projects add-iam-policy-binding project-05778878-b8ca-4804-b1f \
-  --member='serviceAccount:ai-agent-deployer@project-05778878-b8ca-4804-b1f.iam.gserviceaccount.com' \
-  --role='roles/cloudtrace.agent'
-```
-
-## Terraform Validation & Cost Cleanup
-
-By default, `deploy_cloud_run = false` so no billable compute is provisioned. When Cloud Run services are optionally enabled, scaling is strictly capped at `max_instance_count = 2` with `min_instance_count = 0`.
-
-```bash
-# Validate IaC offline
+# Offline IaC validation
 cd infra/terraform
 terraform init -backend=false
 terraform validate
 
-# Tear down any provisioned GCP infrastructure to maintain $0 idle cost
+# Destroy any optionally provisioned GCP resources to guarantee $0 idle cost
 terraform destroy -auto-approve
 ```
-
-## Verification Evidence
-
-All captured real command outputs and OTLP JSONL span/metric recordings are stored in [`docs/evidence/`](docs/evidence/):
-- `docs/evidence/dotnet_sdk.log` — `.NET 10.0.116` SDK verification
-- `docs/evidence/xunit_tests.log` — `.NET 10` xUnit test run (`3 passed, 0 failed`)
-- `docs/evidence/pytest.log` — Python `pytest` run (`9 passed, 0 failed`)
-- `docs/evidence/trace_finops_report.json` — Clean polyglot trace + Latency SLO (`p95 <= 4000ms`) + Token FinOps (`finops.budget_breached`) + live GCP export evidence JSON
-- `docs/evidence/spans_sample.jsonl` — Captured local OTLP span JSONL across `.NET 10` and `Python`
-- `docs/evidence/gcp_observability_check.log` — GCP APIs, ADC, IAM roles & exact remediation commands
-- `docs/evidence/e2e_polyglot_mock.log` & `otel_spans_mock.jsonl` — Polyglot mock E2E trace verification
-- `docs/evidence/e2e_polyglot_live.log` — Polyglot live `gemini-3.5-flash-lite` E2E trace verification
-- `docs/evidence/terraform_validate.log` — Terraform IaC validation
-- `docs/evidence/teardown.log` — Confirmation that zero billable GCP compute/DB resources exist

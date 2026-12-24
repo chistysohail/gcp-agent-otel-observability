@@ -1,76 +1,3 @@
-Error while writing to Cloud Trace
-Traceback (most recent call last):
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/grpc_helpers.py", line 140, in error_remapped_callable
-    return callable_(*args, **kwargs)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/grpc/_interceptor.py", line 276, in __call__
-    response, ignored_call = self._with_call(
-                             ^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/grpc/_interceptor.py", line 331, in _with_call
-    return call.result(), call
-           ^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/grpc/_channel.py", line 447, in result
-    raise self
-  File "/home/db/venv/lib/python3.12/site-packages/grpc/_interceptor.py", line 314, in continuation
-    response, call = self._thunk(new_method).with_call(
-                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/grpc/_channel.py", line 1182, in with_call
-    return _end_unary_response_blocking(state, call, True, None)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/grpc/_channel.py", line 999, in _end_unary_response_blocking
-    raise _InactiveRpcError(state)  # pytype: disable=not-instantiable
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-grpc._channel._InactiveRpcError: <_InactiveRpcError of RPC that terminated with:
-	status = StatusCode.PERMISSION_DENIED
-	details = "Permission 'cloudtrace.traces.patch' denied on resource '//logging.googleapis.com/projects/project-05778878-b8ca-4804-b1f' (or it may not exist). Remediate access with this Troubleshooter URL or share it with your administrator - https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyYTVjZC0xMWQ1LTczY2QtODcwMi0xMmEwYjJlNTkyYmQSJ3Byb2plY3RzL3Byb2plY3QtMDU3Nzg4NzgtYjhjYS00ODA0LWIxZg%3D%3D ."
-	debug_error_string = "PERMISSION_DENIED:Permission 'cloudtrace.traces.patch' denied on resource '//logging.googleapis.com/projects/project-05778878-b8ca-4804-b1f' (or it may not exist). Remediate access with this Troubleshooter URL or share it with your administrator - https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyYTVjZC0xMWQ1LTczY2QtODcwMi0xMmEwYjJlNTkyYmQSJ3Byb2plY3RzL3Byb2plY3QtMDU3Nzg4NzgtYjhjYS00ODA0LWIxZg%3D%3D ."
->
-
-The above exception was the direct cause of the following exception:
-
-Traceback (most recent call last):
-  File "/home/db/venv/lib/python3.12/site-packages/opentelemetry/exporter/cloud_trace/__init__.py", line 204, in export
-    self.client.batch_write_spans(
-  File "/home/db/venv/lib/python3.12/site-packages/google/cloud/trace_v2/services/trace_service/client.py", line 710, in batch_write_spans
-    rpc(
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/gapic_v1/method.py", line 300, in __call__
-    return wrapped_func(*args, **kwargs)
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/retry/retry_unary.py", line 295, in retry_wrapped_func
-    return retry_target(
-           ^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/retry/retry_unary.py", line 157, in retry_target
-    next_sleep = _retry_error_helper(
-                 ^^^^^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/retry/retry_base.py", line 215, in _retry_error_helper
-    raise final_exc from source_exc
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/retry/retry_unary.py", line 148, in retry_target
-    result = target()
-             ^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/timeout.py", line 130, in func_with_timeout
-    return func(*args, **kwargs)
-           ^^^^^^^^^^^^^^^^^^^^^
-  File "/home/db/venv/lib/python3.12/site-packages/google/api_core/grpc_helpers.py", line 142, in error_remapped_callable
-    raise exceptions.from_grpc_error(exc) from exc
-google.api_core.exceptions.PermissionDenied: 403 Permission 'cloudtrace.traces.patch' denied on resource '//logging.googleapis.com/projects/project-05778878-b8ca-4804-b1f' (or it may not exist). Remediate access with this Troubleshooter URL or share it with your administrator - https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyYTVjZC0xMWQ1LTczY2QtODcwMi0xMmEwYjJlNTkyYmQSJ3Byb2plY3RzL3Byb2plY3QtMDU3Nzg4NzgtYjhjYS00ODA0LWIxZg%3D%3D . [reason: "IAM_PERMISSION_DENIED"
-domain: "iam.googleapis.com"
-metadata {
-  key: "troubleshooter_url"
-  value: "https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyYTVjZC0xMWQ1LTczY2QtODcwMi0xMmEwYjJlNTkyYmQSJ3Byb2plY3RzL3Byb2plY3QtMDU3Nzg4NzgtYjhjYS00ODA0LWIxZg%3D%3D"
-}
-metadata {
-  key: "resource"
-  value: "projects/project-05778878-b8ca-4804-b1f"
-}
-metadata {
-  key: "permission"
-  value: "cloudtrace.traces.patch"
-}
-metadata {
-  key: "error_info_id"
-  value: "CiQwMWEyYTVjZC0xMWQ1LTczY2QtODcwMi0xMmEwYjJlNTkyYmQSJ3Byb2plY3RzL3Byb2plY3QtMDU3Nzg4NzgtYjhjYS00ODA0LWIxZg=="
-}
-]
 {
   "project_id": "project-05778878-b8ca-4804-b1f",
   "required_apis": {
@@ -88,33 +15,33 @@ metadata {
     "roles/bigquery.admin",
     "roles/cloudbuild.builds.editor",
     "roles/cloudsql.admin",
+    "roles/cloudtrace.agent",
     "roles/cloudtrace.user",
     "roles/dlp.user",
     "roles/iam.serviceAccountAdmin",
     "roles/iam.serviceAccountUser",
+    "roles/logging.logWriter",
     "roles/logging.viewer",
     "roles/pubsub.admin",
     "roles/resourcemanager.projectIamAdmin",
     "roles/run.admin",
     "roles/secretmanager.admin",
     "roles/serviceusage.serviceUsageAdmin",
-    "roles/storage.admin"
+    "roles/storage.admin",
+    "roles/telemetry.writer"
   ],
   "gcp_cloud_trace_export": {
-    "status": "SpanExportResult.FAILURE",
-    "trace_id": "8f5afe16a36edb6aa7d9378914ff7129",
-    "has_roles_cloudtrace_agent": false
+    "status": "SpanExportResult.SUCCESS",
+    "trace_id": "28feb51123a82f57113d1e77fafdb6a1",
+    "has_roles_cloudtrace_agent": true
   },
   "gcp_telemetry_otlp_export": {
-    "status": "BLOCKED_BY_IAM",
-    "http_status": 403,
-    "trace_id": "8f5afe16a36edb6aa7d9378914ff7129",
-    "missing_role": "roles/telemetry.writer",
-    "body_preview": "\b\u0007\u0012\ufffd\u0003Permission 'telemetry.traces.write' denied on resource '//logging.googleapis.com/projects/project-05778878-b8ca-4804-b1f' (or it may not exist). Remediate access with this Troubleshooter URL or share it with your administrator - https://console.cloud.google.com/iam-admin/troubleshooter/summary;errorId=CiQwMWEyYTVjZC0xNDZlLTc1YjUtYjdmMS02NzEyNzI0YWNjY2USJ3Byb2plY3RzL3Byb2plY3QtMDU3Nzg4NzgtYjhj",
-    "has_roles_telemetry_writer": false
+    "status": "SUCCESS",
+    "http_status": 200,
+    "trace_id": "28feb51123a82f57113d1e77fafdb6a1",
+    "missing_role": null,
+    "body_preview": "",
+    "has_roles_telemetry_writer": true
   },
-  "remediation_commands": [
-    "gcloud projects add-iam-policy-binding project-05778878-b8ca-4804-b1f --member='serviceAccount:ai-agent-deployer@project-05778878-b8ca-4804-b1f.iam.gserviceaccount.com' --role='roles/telemetry.writer'",
-    "gcloud projects add-iam-policy-binding project-05778878-b8ca-4804-b1f --member='serviceAccount:ai-agent-deployer@project-05778878-b8ca-4804-b1f.iam.gserviceaccount.com' --role='roles/cloudtrace.agent'"
-  ]
+  "remediation_commands": []
 }
