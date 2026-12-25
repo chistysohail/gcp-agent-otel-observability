@@ -1,25 +1,25 @@
 {
-  "generated_at_utc": "2026-12-24T03:26:57.256577+00:00",
+  "generated_at_utc": "2026-12-25T02:32:58.918093+00:00",
   "project_id": "project-05778878-b8ca-4804-b1f",
   "mode": "live",
   "asset_id": "PUMP-01",
   "model": "gemini-3.5-flash-lite",
-  "shared_trace_id": "983c52553eb73757e6a1a32e571a6644",
-  "cloud_trace_explorer_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=983c52553eb73757e6a1a32e571a6644",
+  "shared_trace_id": "fcdc085494f4073f50a60cc5f0be140b",
+  "cloud_trace_explorer_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=fcdc085494f4073f50a60cc5f0be140b",
   "span_count_exported": 11,
   "services_in_trace": [
     "dotnet-scada-gateway",
     "python-scada-ai-agent"
   ],
-  "gateway_duration_ms": 2818.3,
+  "gateway_duration_ms": 4092.52,
   "finops": {
     "model": "gemini-3.5-flash-lite",
-    "input_tokens": 699,
-    "output_tokens": 177,
-    "total_tokens": 876,
-    "input_cost_usd": 6.99e-05,
-    "output_cost_usd": 7.08e-05,
-    "total_cost_usd": 0.0001407,
+    "input_tokens": 697,
+    "output_tokens": 205,
+    "total_tokens": 902,
+    "input_cost_usd": 6.97e-05,
+    "output_cost_usd": 8.2e-05,
+    "total_cost_usd": 0.0001517,
     "budget_cap_usd": 0.05,
     "budget_cap_tokens": 10000,
     "budget_breached": false,
@@ -28,8 +28,8 @@
   },
   "gcp_live_export": {
     "project_id": "project-05778878-b8ca-4804-b1f",
-    "trace_id": "983c52553eb73757e6a1a32e571a6644",
-    "cloud_console_trace_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=983c52553eb73757e6a1a32e571a6644",
+    "trace_id": "fcdc085494f4073f50a60cc5f0be140b",
+    "cloud_console_trace_url": "https://console.cloud.google.com/traces/list?project=project-05778878-b8ca-4804-b1f&tid=fcdc085494f4073f50a60cc5f0be140b",
     "export_mode": "otlp_only",
     "telemetry_otlp_api": {
       "endpoint": "https://telemetry.googleapis.com/v1/traces",
@@ -48,7 +48,12 @@
       "endpoint": "https://logging.googleapis.com/v2/entries:write",
       "status": "SUCCESS",
       "http_status": 200,
-      "detail": "Wrote trace-correlated structured log to Cloud Logging"
+      "entries_sent": 2,
+      "correlated_spans": {
+        "scada.gateway.ingest": "3ce3c1e6d2fe72d5",
+        "generate_content": "f1d4f199dcefa8f4"
+      },
+      "detail": "Wrote span-correlated structured logs to Cloud Logging"
     },
     "live_trace_export_succeeded": true,
     "live_logging_export_succeeded": true

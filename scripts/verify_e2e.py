@@ -109,6 +109,33 @@ def _to_proto_status(status_obj: dict[str, Any] | None) -> ProtoStatus | None:
     return ProtoStatus(code=code, message=msg)
 
 
+def _normalize_span_id(span_id: str | None) -> str | None:
+    """Return a 16-char lowercase hex span ID suitable for Cloud Logging `spanId`, or None."""
+    if not span_id:
+        return None
+    raw = str(span_id).strip().lower()
+    try:
+        value = int(raw, 16)
+    except ValueError:
+        return None
+    if value < 0 or value > 0xFFFFFFFFFFFFFFFF:
+        return None
+    return f"{value:016x}"
+
+
+def _span_timestamp_rfc3339(span: dict[str, Any]) -> str | None:
+    """Return an RFC3339 UTC timestamp within [start, end] of the span, if available."""
+    start_ns = int(span.get("start_time_unix_nano") or 0)
+    end_ns = int(span.get("end_time_unix_nano") or 0)
+    if start_ns > 0 and end_ns >= start_ns:
+        ts_ns = (start_ns + end_ns) // 2
+    else:
+        ts_ns = end_ns if end_ns > 0 else start_ns
+    if ts_ns <= 0:
+        return None
+    return datetime.fromtimestamp(ts_ns / 1e9, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def attempt_live_gcp_export(
     *,
     project_id: str,
@@ -316,20 +343,97 @@ def attempt_live_gcp_export(
 
     # 3) Google Cloud Logging API (https://logging.googleapis.com/v2/entries:write)
     try:
+        normalized_trace_id = trace_id.strip().lower()
+        trace_resource = f"projects/{project_id}/traces/{normalized_trace_id}"
+
+        target_specs = [
+            (
+                "scada.gateway.ingest",
+                "dotnet-scada-gateway",
+                "Polyglot .NET 10 SCADA Gateway alarm ingest log (scada.gateway.ingest)",
+            ),
+            (
+                "generate_content",
+                "python-scada-ai-agent",
+                "Polyglot Python AI Agent Gemini inference log (generate_content)",
+            ),
+        ]
+
+        log_entries: list[dict[str, Any]] = []
+        correlated_spans: dict[str, str] = {}
+
+        for span_name, default_service, message in target_specs:
+            matched_span = next(
+                (s for s in trace_spans if s.get("name") == span_name),
+                None,
+            )
+            if matched_span is None:
+                continue
+            span_id_hex = _normalize_span_id(matched_span.get("span_id"))
+            if not span_id_hex:
+                continue
+
+            span_attrs = matched_span.get("attributes") or {}
+            payload: dict[str, Any] = {
+                "message": message,
+                "service": matched_span.get("service_name") or default_service,
+                "span_name": span_name,
+                "ot.write_policy": span_attrs.get("ot.write_policy", "read_only"),
+                "shared_trace_id": normalized_trace_id,
+                "span_id": span_id_hex,
+            }
+            if span_name == "scada.gateway.ingest":
+                if span_attrs.get("scada.asset_id") is not None:
+                    payload["scada.asset_id"] = span_attrs["scada.asset_id"]
+            elif span_name == "generate_content":
+                for attr_key in (
+                    "gen_ai.operation.name",
+                    "gen_ai.request.model",
+                    "gen_ai.usage.input_tokens",
+                    "gen_ai.usage.output_tokens",
+                ):
+                    if span_attrs.get(attr_key) is not None:
+                        payload[attr_key] = span_attrs[attr_key]
+
+            entry: dict[str, Any] = {
+                "severity": "INFO",
+                "trace": trace_resource,
+                "spanId": span_id_hex,
+                "traceSampled": True,
+                "jsonPayload": payload,
+            }
+            ts = _span_timestamp_rfc3339(matched_span)
+            if ts is not None:
+                entry["timestamp"] = ts
+
+            log_entries.append(entry)
+            correlated_spans[span_name] = span_id_hex
+
+        if not log_entries:
+            fallback_span = trace_spans[0] if trace_spans else None
+            fallback_span_id = (
+                _normalize_span_id(fallback_span.get("span_id")) if fallback_span else None
+            )
+            fallback_entry: dict[str, Any] = {
+                "severity": "INFO",
+                "trace": trace_resource,
+                "traceSampled": True,
+                "jsonPayload": {
+                    "message": "Polyglot .NET 10 -> Python -> Gemini E2E verification log",
+                    "ot.write_policy": "read_only",
+                    "shared_trace_id": normalized_trace_id,
+                },
+            }
+            if fallback_span_id:
+                fallback_entry["spanId"] = fallback_span_id
+                fallback_entry["jsonPayload"]["span_id"] = fallback_span_id
+                correlated_spans[fallback_span.get("name", "unknown")] = fallback_span_id
+            log_entries.append(fallback_entry)
+
         log_payload = {
             "logName": f"projects/{project_id}/logs/scada-polyglot-otel-e2e",
             "resource": {"type": "global", "labels": {"project_id": project_id}},
-            "entries": [
-                {
-                    "severity": "INFO",
-                    "trace": f"projects/{project_id}/traces/{trace_id}",
-                    "jsonPayload": {
-                        "message": "Polyglot .NET 10 -> Python -> Gemini E2E verification log",
-                        "ot.write_policy": "read_only",
-                        "shared_trace_id": trace_id,
-                    },
-                }
-            ],
+            "entries": log_entries,
         }
         resp_log = httpx.post(
             "https://logging.googleapis.com/v2/entries:write",
@@ -344,7 +448,9 @@ def attempt_live_gcp_export(
             "endpoint": "https://logging.googleapis.com/v2/entries:write",
             "status": "SUCCESS" if resp_log.status_code == 200 else "BLOCKED_BY_IAM",
             "http_status": resp_log.status_code,
-            "detail": "Wrote trace-correlated structured log to Cloud Logging"
+            "entries_sent": len(log_entries),
+            "correlated_spans": correlated_spans,
+            "detail": "Wrote span-correlated structured logs to Cloud Logging"
             if resp_log.status_code == 200
             else resp_log.text[:300],
         }
