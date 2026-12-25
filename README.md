@@ -71,7 +71,8 @@ flowchart LR
 
 ---
 ### Live Google Cloud Trace Proof
-<img width="1377" height="739" alt="image" src="https://github.com/user-attachments/assets/5aa1fbcd-f247-45ed-9690-ce8193068ded" />
+<img width="1158" height="948" alt="gcp-agent-otel-observability" src="https://github.com/user-attachments/assets/df2cda2e-221f-4483-9aa0-7fe7f1edea0f" />
+
 
 ## Verified Test, Trace, FinOps & AI-Outage Evidence
 
